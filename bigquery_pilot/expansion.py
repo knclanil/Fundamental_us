@@ -1,5 +1,5 @@
 """Resumable acquisition into validated binary shadow tables; legacy tables untouched."""
-import os,json,base64,math
+import os,json,base64
 from datetime import date,timedelta
 from pathlib import Path
 from .run import Store,TABLES
@@ -68,26 +68,16 @@ def main():
         store.q(f'CREATE TABLE IF NOT EXISTS {state} (ticker STRING,cik INT64,market_cap FLOAT64,status STRING,attempts INT64,error STRING)')
         client=SecClient(os.environ['SEC_USER_AGENT']); registry=client.tickers()
         listed=candidates(client.get_json('https://www.sec.gov/files/company_tickers_exchange.json'))
-        existing={r.ticker for r in store.q(f'SELECT ticker FROM {state}')[0]}
-        new=[dict(ticker=t,cik=c,status='PENDING_RANK',attempts=0) for t,c in listed.items() if t not in existing]
-        if new:store.client.load_table_from_json(new,store.dataset+'.etl_v521_universe').result()
-        pending=store.q(f"SELECT ticker,cik FROM {state} WHERE status='PENDING_RANK' OR (status='RANK_ERROR' AND attempts<3) ORDER BY attempts,ticker LIMIT 250")[0]
-        # Ranking updates are batched through a load job, not individual DML.
-        ranked=[]
-        for r in pending:
-            try:
-                info=yf.Ticker(r.ticker.replace('.','-')).get_info(); cap=float(info.get('marketCap') or 0)
-                eligible=info.get('quoteType')=='EQUITY' and info.get('country')=='United States' and math.isfinite(cap) and cap>0
-                ranked.append(dict(ticker=r.ticker,status='RANKED' if eligible else 'EXCLUDED',market_cap=cap if eligible else None,error=None))
-            except Exception as exc:ranked.append(dict(ticker=r.ticker,status='RANK_ERROR',market_cap=None,error=type(exc).__name__))
-        if ranked:apply_status(store,ranked)
-        remaining=count_result(store.q(f"SELECT COUNT(*) n FROM {state} WHERE status='PENDING_RANK' OR (status='RANK_ERROR' AND attempts<3)"))
-        report['ranking_remaining']=remaining
-        if remaining:report['status']='RANKING';return
-        selected=store.q(f"SELECT ticker,cik,status,attempts FROM {state} WHERE status IN ('RANKED','ACQUIRED','ACQUIRE_ERROR') QUALIFY ROW_NUMBER() OVER(PARTITION BY cik ORDER BY market_cap DESC,ticker)=1 ORDER BY market_cap DESC,ticker LIMIT 3000")[0]
+        from .etf_universe import load_holdings, select_members, publish_members
+        holdings, source, refresh_error = load_holdings(date.today())
+        members, unmatched = select_members(holdings, listed)
+        report.update(universe_source=source, refresh_error=refresh_error,
+                      holdings_tickers=len(holdings), unmatched=unmatched)
+        selected = publish_members(store, members, report)
         report['selected']=len(selected)
-        if len(selected)<3000:raise RuntimeError('Fewer than 3000 ranked eligible companies')
-        batch=sorted((r for r in selected if r.status!='ACQUIRED'),key=lambda r:r.attempts)[:50]; data=[]; statuses=[]; today=date.today(); start=today-timedelta(days=731)
+        report['ranking_remaining']=0
+        report['target_shortfall']=max(0,3000-len(selected))
+        batch=sorted((r for r in selected if r.status!='ACQUIRED'),key=lambda r:(r.attempts,r.ticker))[:50]; data=[]; statuses=[]; today=date.today(); start=today-timedelta(days=731)
         for r in batch:
             try:
                 identity=verify(client,r.ticker,r.cik,registry,today); payload,acc=merged_facts(client,identity)
@@ -106,10 +96,11 @@ def main():
             store.views()
         if statuses:apply_status(store,statuses)
         report['acquired_before_batch']=sum(r.status=='ACQUIRED' for r in selected)
+        report['acquired_after_batch']=report['acquired_before_batch']+sum(r['status']=='ACQUIRED' for r in statuses)
         report['status']='BACKFILL' if batch else 'BACKFILL_COMPLETE'
     except Exception as exc:report.update(status='FAILED',error=str(exc));raise
     finally:
-        report['query_bytes_billed']=store.bytes;(evidence/'expansion_v521.json').write_text(json.dumps(report,indent=2))
+        report['query_bytes_billed']=store.bytes;(evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
 
 def apply_status(store,rows):
     import uuid

@@ -23,3 +23,14 @@ def test_count_result_is_scalar_and_json_serializable():
         assert remaining == n
         assert bool(remaining) == bool(n)
         assert json.loads(json.dumps({'ranking_remaining': remaining})) == {'ranking_remaining': n}
+
+
+def test_etf_snapshot_and_dedup():
+    from .etf_universe import load_holdings,select_members
+    from datetime import date
+    rows,source,error=load_holdings(date(2026,11,25))
+    assert len(rows)==2970 and source=='BUNDLED' and error is None
+    sample=[dict(ticker=t,location='United States',in_IWV=i,in_IWB=1,in_IWM=0,etf_count=1+i,holdings_as_of='2026-11-24') for t,i in [('ABC-A',0),('ABC-B',1),('UNKNOWN',1)]]
+    members,unmatched=select_members(sample,{'ABC.A':1,'ABC.B':1})
+    assert len(members)==1 and members[0]['ticker']=='ABC.B'
+    assert members[0]['share_classes']==['ABC.A','ABC.B'] and unmatched==['UNKNOWN']

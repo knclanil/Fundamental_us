@@ -6,6 +6,7 @@ on:
       - ".github/workflows/bigquery-single-company-pilot.yml"
       - "bigquery_pilot/**"
       - "fundamentals/**"
+      - "data/*_holdings.csv"
       - "v4_mongodb/collector.py"
       - "v4_mongodb/tests/**"
       - "requirements-bigquery-pilot.txt"
