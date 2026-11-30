@@ -16,8 +16,6 @@ on:
       market_cap_file:
         description: 'Optional checked-in verified market-cap CSV path; blank = ETF universe (NOT $10B filtered)'
         default: ''
-  schedule:
-    - cron: '25 9 * * 2-6'
 permissions:
   contents: read
   actions: write

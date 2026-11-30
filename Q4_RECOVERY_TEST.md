@@ -1,0 +1,6 @@
+# Q4 recovery experiment
+Based on the Single Workflow pilot archive. Push to main to trigger the existing pilot workflow. The new read-only SEC step runs before Google authentication and exports pilot-evidence/recovered_metrics.csv in the existing artifact. Missing EPS is recorded, not estimated; HTTP failures fail the experiment. Existing pilot still runs and writes its original data after a successful experiment. No recovery rows are published yet.
+
+Local: install requirements-bigquery-pilot.txt, set SEC_USER_AGENT to your real contact identity, run `python -m bigquery_pilot.recover_quarterly_metrics`. Default output recovered_metrics.csv. Change TARGETS or call main(targets=...) for other companies. Fiscal dates inferred from annual and quarterly filing facts; unusual fiscal calendars may need explicit dates. USD only; latest matching observations, not point-in-time historical versions. Same accession required for liability derivation; consolidated equity required for assets fallback. Company Facts may omit Q4 EPS; 8-K exhibit parsing is not implemented. No live SEC or BigQuery test performed here.
+
+Offline regression: 12 tests passed (pilot model, collector, recovery). No full-suite claim.

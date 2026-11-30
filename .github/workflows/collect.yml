@@ -15,8 +15,6 @@ on:
         default: '1'
         type: choice
         options: ['1', '5', '10', '20']
-  schedule:
-    - cron: '15 3 * * *' # Daily 03:15 UTC; scheduled runs use 100 stocks.
 permissions:
   contents: write
 concurrency:

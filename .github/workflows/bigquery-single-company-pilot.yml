@@ -27,15 +27,23 @@ jobs:
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-bigquery-pilot.txt
+      - name: Pilot regression tests
+        run: |
+          python -m pip install pytest
+          python -m pytest -q bigquery_pilot/test_model.py bigquery_pilot/test_recovery.py v4_mongodb/tests/test_collector.py
+      - name: Read-only SEC quarterly recovery experiment
+        env:
+          RECOVERY_OUTPUT: pilot-evidence/recovered_metrics.csv
+        run: python -m bigquery_pilot.recover_quarterly_metrics
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           project_id: ${{ secrets.GCP_PROJECT_ID }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install -r requirements-bigquery-pilot.txt
       - run: python -m bigquery_pilot.run
       - uses: actions/upload-artifact@v4
         if: always()
