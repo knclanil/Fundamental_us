@@ -1,0 +1,2 @@
+# 5.2.6 — MERGE billing cap hotfix
+Removes the fixed 512 MiB query cap. Each query is limited to the remaining 4 GiB execution budget; new batches stop at 2 GiB. BigQuery billed-limit rejection exits through the existing replay path. Other errors remain fatal. Successful query job costs are included in expansion evidence. No schema changes or checkpoint reset. This increases potential query consumption; no project-wide monthly or daily enforcement. MERGE scan optimization remains pending. Local regression tests only.

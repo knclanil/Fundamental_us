@@ -9,13 +9,16 @@ from .model import financial_rows,price_rows
 from .identity import verify,merged_facts
 from fundamentals.sec_client import SecClient
 
+RUN_BUDGET = 4*1024**3
+SOFT_BUDGET = 2*1024**3
+
 class QueryBudgetReached(RuntimeError):
     pass
 
 class ExpansionStore(Store):
     def q(self,sql):
         # Reserve a conservative maximum before every query, including failed jobs.
-        cap=min(512*1024**2,2*1024**3-self.bytes)
+        cap=RUN_BUDGET-self.bytes
         if cap<10*1024**2: raise QueryBudgetReached("Run query budget reached")
         job=self.client.query(sql,job_config=self.bq.QueryJobConfig(maximum_bytes_billed=cap))
         self.bytes+=cap
@@ -24,10 +27,12 @@ class ExpansionStore(Store):
         except Exception as exc:
             # Keep reservation if billing is unknown; never hide unrelated errors.
             if job.total_bytes_billed is not None:self.bytes-=cap-job.total_bytes_billed
-            if cap<512*1024**2 and ("bytes billed" in str(exc).lower() or "bytes limit" in str(exc).lower()):
+            if "query exceeded limit for bytes billed" in str(exc).lower():
                 raise QueryBudgetReached(str(exc)) from exc
             raise
         self.bytes-=cap-(job.total_bytes_billed or 0)
+        if hasattr(self, "jobs"):
+            self.jobs.append(dict(job_id=getattr(job,"job_id",None),bytes_billed=job.total_bytes_billed,operation=sql.split()[0],target=sql.split()[1] if sql.startswith("MERGE ") else None))
         return rows,job.num_dml_affected_rows
     def ref(self,n):
         return super().ref('v52_'+n if n in TABLES or n.startswith('vw_') else n)
@@ -70,7 +75,7 @@ def count_result(result):
 def main():
     import yfinance as yf
     store=ExpansionStore(); evidence=Path('pilot-evidence'); evidence.mkdir(exist_ok=True)
-    report={'status':'RUNNING','companies':{},'target':3000}
+    report={'status':'RUNNING','companies':{},'target':3000,'run_budget_bytes':RUN_BUDGET,'soft_budget_bytes':SOFT_BUDGET}
     try:
         report['storage_bytes']=store.storage_guard()
         # Never recreate a shadow table once expansion has begun.
@@ -95,7 +100,7 @@ def main():
         today=date.today(); start=today-timedelta(days=731)
         deadline=time.monotonic()+90*60
         for offset in range(0,len(pending),100):
-            if time.monotonic()>=deadline or store.bytes>=int(1.0*1024**3):break
+            if time.monotonic()>=deadline or store.bytes>=SOFT_BUDGET:break
             store.storage_guard()
             batch=pending[offset:offset+100]; data=[]; statuses=[]
             for r in batch:
@@ -129,7 +134,7 @@ def main():
         report['storage_bytes_after']=store.storage_guard()
     except Exception as exc:report.update(status='FAILED',error=str(exc));raise
     finally:
-        report['query_bytes_billed']=store.bytes;(evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
+        report['query_jobs']=store.jobs;report['query_bytes_billed']=store.bytes;(evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
 
 def apply_status(store,rows):
     import uuid
