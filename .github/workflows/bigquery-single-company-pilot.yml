@@ -11,7 +11,7 @@ on:
       - "v4_mongodb/tests/**"
       - "requirements-bigquery-pilot.txt"
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
       BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET }}

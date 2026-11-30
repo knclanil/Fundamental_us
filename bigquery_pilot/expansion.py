@@ -1,5 +1,5 @@
 """Resumable acquisition into validated binary shadow tables; legacy tables untouched."""
-import os,json,base64
+import os,json,base64,time
 from datetime import date,timedelta
 from pathlib import Path
 from .run import Store,TABLES
@@ -77,27 +77,42 @@ def main():
         report['selected']=len(selected)
         report['ranking_remaining']=0
         report['target_shortfall']=max(0,3000-len(selected))
-        batch=sorted((r for r in selected if r.status!='ACQUIRED'),key=lambda r:(r.attempts,r.ticker))[:50]; data=[]; statuses=[]; today=date.today(); start=today-timedelta(days=731)
-        for r in batch:
-            try:
-                identity=verify(client,r.ticker,r.cik,registry,today); payload,acc=merged_facts(client,identity)
-                cid=int(identity['historical_ciks'][0]) if identity['historical_ciks'] else r.cik
-                UNIVERSE.setdefault(r.ticker,(r.cik,'general'))
-                d=financial_rows(payload,today,expanded=True,cik=r.cik,ticker=r.ticker,company_id=cid,accession_ciks=acc if identity['historical_ciks'] else None)
-                d['dm_company']=[dict(company_id=cid,name=payload['entityName'])]; d['dm_instrument']=[dict(instrument_id=cid,company_id=cid,ticker=r.ticker,currency='USD')]
-                frame=yf.Ticker(r.ticker.replace('.','-')).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
-                d['ft_daily_price'],d['ft_corporate_action']=price_rows(frame,start,today,cik=cid)
-                if not d['ft_financials'] or not d['ft_daily_price']:raise ValueError('Empty financials or prices')
-                data.append(d); statuses.append(dict(ticker=r.ticker,status='ACQUIRED',market_cap=None,error=None));report['companies'][r.ticker]='STAGED'
-            except Exception as exc:statuses.append(dict(ticker=r.ticker,status='ACQUIRE_ERROR',market_cap=None,error=type(exc).__name__));report['companies'][r.ticker]=type(exc).__name__
-        if data:
-            combined=combine(data,TABLES)
-            for n in TABLES:store.merge_binary(n,combined[n])
-            store.views()
-        if statuses:apply_status(store,statuses)
+        pending=sorted((r for r in selected if r.status!='ACQUIRED'),key=lambda r:(r.attempts,r.ticker))
         report['acquired_before_batch']=sum(r.status=='ACQUIRED' for r in selected)
-        report['acquired_after_batch']=report['acquired_before_batch']+sum(r['status']=='ACQUIRED' for r in statuses)
-        report['status']='BACKFILL' if batch else 'BACKFILL_COMPLETE'
+        report['acquired_after_batch']=report['acquired_before_batch']
+        report['batches']=[]
+        today=date.today(); start=today-timedelta(days=731)
+        deadline=time.monotonic()+90*60
+        for offset in range(0,len(pending),100):
+            if time.monotonic()>=deadline or store.bytes>=int(1.0*1024**3):break
+            store.storage_guard()
+            batch=pending[offset:offset+100]; data=[]; statuses=[]
+            for r in batch:
+                if time.monotonic()>=deadline:break
+                try:
+                    identity=verify(client,r.ticker,r.cik,registry,today); payload,acc=merged_facts(client,identity)
+                    cid=int(identity['historical_ciks'][0]) if identity['historical_ciks'] else r.cik
+                    UNIVERSE.setdefault(r.ticker,(r.cik,'general'))
+                    d=financial_rows(payload,today,expanded=True,cik=r.cik,ticker=r.ticker,company_id=cid,accession_ciks=acc if identity['historical_ciks'] else None)
+                    d['dm_company']=[dict(company_id=cid,name=payload['entityName'])]; d['dm_instrument']=[dict(instrument_id=cid,company_id=cid,ticker=r.ticker,currency='USD')]
+                    frame=yf.Ticker(r.ticker.replace('.','-')).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
+                    d['ft_daily_price'],d['ft_corporate_action']=price_rows(frame,start,today,cik=cid)
+                    if not d['ft_financials'] or not d['ft_daily_price']:raise ValueError('Empty financials or prices')
+                    data.append(d); statuses.append(dict(ticker=r.ticker,status='ACQUIRED',market_cap=None,error=None));report['companies'][r.ticker]='STAGED'
+                except Exception as exc:statuses.append(dict(ticker=r.ticker,status='ACQUIRE_ERROR',market_cap=None,error=type(exc).__name__));report['companies'][r.ticker]=type(exc).__name__
+            if data:
+                combined=combine(data,TABLES)
+                for n in TABLES:store.merge_binary(n,combined[n])
+    
+            if statuses:apply_status(store,statuses)
+            acquired=sum(r['status']=='ACQUIRED' for r in statuses)
+            report['acquired_after_batch']+=acquired
+            report['batches'].append(dict(attempted=len(statuses),acquired=acquired,query_bytes_billed=store.bytes))
+            report['status']='BACKFILL'
+            (evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
+        report['status']='BACKFILL_COMPLETE' if report['acquired_after_batch']==len(selected) else 'BACKFILL'
+        if store.bytes< int(1.5*1024**3):store.views()
+        report['storage_bytes_after']=store.storage_guard()
     except Exception as exc:report.update(status='FAILED',error=str(exc));raise
     finally:
         report['query_bytes_billed']=store.bytes;(evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
