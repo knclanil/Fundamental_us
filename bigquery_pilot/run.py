@@ -101,7 +101,7 @@ def main():
         registry=client.tickers()
         report["cik_verification"]={}
         batches=[]; recovery=[]; report['companies']={}; report['normalizer_diagnostics']=[]
-        report['missing_by_period']=[]; report['q4_missing']=[]
+        report['missing_by_period']=[]; report['q4_missing']=[]; report['metric_coverage']=[]; report['yahoo_recovery']=[]
         for ticker,(cik,industry) in UNIVERSE.items():
             info=report['companies'][ticker]={'industry':industry,'cik':cik}
             try:
@@ -117,11 +117,12 @@ def main():
                         found=loader.get(end,metric)
                         if found: return dict(found,filing_cik=f'{loader.cik:010d}')
                     return None
-                data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True,cik=cik,ticker=ticker,eps_loader=eps_loader,accession_ciks=accessions if identity['historical_ciks'] else None,company_id=company_id)
+                stock=yf.Ticker(ticker)
+                data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True,cik=cik,ticker=ticker,eps_loader=eps_loader,accession_ciks=accessions if identity['historical_ciks'] else None,company_id=company_id,yahoo_stock=stock,yahoo_report=report['yahoo_recovery'])
                 info['earnings_errors']=[e for loader in loaders for e in loader.errors]
                 data['dm_company']=[dict(company_id=company_id,name=payload['entityName'])]
                 data['dm_instrument']=[dict(instrument_id=company_id,company_id=company_id,ticker=ticker,currency='USD')]
-                frame=yf.Ticker(ticker).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
+                frame=stock.history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
                 data['ft_daily_price'],data['ft_corporate_action']=price_rows(frame,start,today-timedelta(days=1),cik=company_id)
                 coverage=Counter(p['period_type'] for p in data['dm_period'])
                 info.update(coverage=dict(coverage),price_rows=len(data['ft_daily_price']))
@@ -134,6 +135,7 @@ def main():
                     present={names[l['metric_id']] for l in data['ft_period_fact'] if l['period_id']==p['period_id']}
                     candidates=(set(CATALOG)|set(TAGS)|set(EXTENSIONS.get(industry,{})))-SKIP
                     missing={m:('NOT_APPLICABLE' if not applicable(industry,m) else 'UNRESOLVED') for m in sorted(candidates-present)}
+                    report['metric_coverage'].extend(dict(ticker=ticker,period_end=p['period_end'],period_type=p['period_type'],metric=m,status='PRESENT' if m in present else missing[m]) for m in sorted(candidates))
                     report['missing_by_period'].append(dict(ticker=ticker,period_end=p['period_end'],period_type=p['period_type'],missing=missing))
                     if p['fiscal_period']=='Q4':
                         report['q4_missing'].extend(dict(ticker=ticker,period_end=p['period_end'],metric=m) for m in ('eps_basic','eps_diluted','liabilities_noncurrent','liabilities_and_stockholders_equity') if m not in present and applicable(industry,m))
@@ -143,6 +145,12 @@ def main():
                 info.update(status='FAILED',error_type=type(exc).__name__,error=str(exc) if isinstance(exc,ValueError) else type(exc).__name__)
         pd.DataFrame(recovery).to_csv(evidence/'recovered_metrics.csv',index=False)
         report['q4_recovery']=recovery
+        pd.DataFrame(report['metric_coverage']).to_csv(evidence/'metric_coverage.csv',index=False)
+        pd.DataFrame([e for r in report['yahoo_recovery'] for e in r['events']]).to_csv(evidence/'yahoo_reconciliation.csv',index=False)
+        report['hybrid_completeness']={k:sum(r[k] for r in report['yahoo_recovery']) for k in ('eligible','covered_before','covered_after')}
+        (evidence/'hybrid_completeness.json').write_text(json.dumps(report['hybrid_completeness'],indent=2))
+        report['yahoo_counts']=dict(Counter(e['status'] for r in report['yahoo_recovery'] for e in r['events']))
+        report['completeness_counts']=dict(Counter(r['status'] for r in report['metric_coverage']))
         if len(batches)!=len(UNIVERSE): raise RuntimeError('One or more companies failed acquisition; no publishing')
         data=combine(batches,TABLES)
         report['coverage']=dict(Counter(p['period_type'] for p in data['dm_period']))

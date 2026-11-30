@@ -130,6 +130,12 @@ def expand(payload,rows,today,ticker="AAPL",eps_loader=None):
                         tag=candidate; break
                 if a and b:
                     m[n]=a['val']-b['val'];s[n]=dict(method='ytd_difference',current=a,previous=b,tag=tag)
+        if ticker!='JPM' and m.get('liabilities_noncurrent') is None:
+            total=pick(payload,'Liabilities','USD',end,None,today)
+            current=pick(payload,'LiabilitiesCurrent','USD',end,None,today)
+            if total and current and total['accn']==current['accn'] and total['val']>=current['val']:
+                m['liabilities_noncurrent']=total['val']-current['val']
+                s['liabilities_noncurrent']=dict(method='DERIVED_LIABILITIES_MINUS_CURRENT',total=total,current=current)
         if q=='Q4' and annual:
             from fundamentals.normalize import INSTANT as CORE_INSTANT
             for n in CORE_INSTANT | INSTANT | {n for n,(_,g,_) in catalog.items() if g=='balance_sheet'}:

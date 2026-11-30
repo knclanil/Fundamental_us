@@ -1,10 +1,11 @@
 """Conservative inline-XBRL EPS fallback from official SEC earnings exhibits.
-Untagged HTML tables are intentionally not guessed. Record unresolved evidence.
+Explicit quarter/date HTML tables are a conservative fallback.
 """
 from datetime import date,timedelta
 import time
 from decimal import Decimal,InvalidOperation
 from bs4 import BeautifulSoup
+from .html_eps import parse_html_eps
 
 class EarningsRecovery:
     def __init__(self,client,cik,today):
@@ -36,8 +37,11 @@ class EarningsRecovery:
                         link=cells[2].find('a'); name=link.get('href','').split('/')[-1] if link else ''
                         if name.endswith(('.htm','.html')): docs.append(name)
             for doc in docs:
-                for metric,value in parse_eps(self.html(base+doc),end).items():
-                    found.setdefault(metric,[]).append(dict(value=value,source='SEC_INLINE_XBRL',acquisition_method='REPORTED',accession_number=acc,filing_date=filed,url=base+doc,period_end=end))
+                soup=self.html(base+doc)
+                tagged=parse_eps(soup,end)
+                untagged=parse_html_eps(soup,end) if form.startswith("8-K") else {}
+                for metric,value in {**untagged,**tagged}.items():
+                    found.setdefault(metric,[]).append(dict(value=value,source="SEC_INLINE_XBRL" if metric in tagged else "SEC_EARNINGS_HTML",acquisition_method="REPORTED" if metric in tagged else "RECOVERED_HTML",accession_number=acc,filing_date=filed,url=base+doc,period_end=end))
         return {m:max(rows,key=lambda r:r['filing_date']) for m,rows in found.items() if len({r['value'] for r in rows})==1}
 
 def parse_eps(soup,end):

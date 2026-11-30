@@ -11,7 +11,7 @@ def key(*parts):
 
 DIAGNOSTICS = {"is_balance_sheet_reconciled", "scale_error", "reconciliation_residual", "liabilities_derivation_candidate"}
 
-def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=False, cik=CIK, ticker=TICKER, eps_loader=None, accession_ciks=None, company_id=None):
+def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=False, cik=CIK, ticker=TICKER, eps_loader=None, accession_ciks=None, company_id=None, yahoo_stock=None, yahoo_report=None):
     if int(payload['cik']) != cik: raise ValueError('Unexpected CIK')
     cik = cik if company_id is None else company_id
     from .industry import EXTENSIONS
@@ -23,6 +23,11 @@ def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=Fal
         evidence=expand(payload,normalized,today,ticker=ticker,eps_loader=eps_loader)
         if recovery is not None: recovery.extend(evidence)
     normalized = sorted([r for r in normalized if r["period_type"]=="annual"], key=lambda r:r["period_end"])[-5:] + sorted([r for r in normalized if r["period_type"]=="quarterly"], key=lambda r:r["period_end"])[-20:]
+    if yahoo_stock is not None:
+        from .yahoo import recover
+        from .universe import UNIVERSE
+        result=recover(normalized,yahoo_stock,ticker,UNIVERSE[ticker][1],today)
+        if yahoo_report is not None: yahoo_report.append(result)
     for r in normalized:
         p=key(cik,r['period_type'],r['period_end'])
         periods[p]=dict(period_id=p,company_id=cik,period_type=r['period_type'],period_end=r['period_end'],fiscal_year=r['fiscal_year'],fiscal_period=r['fiscal_period'])
