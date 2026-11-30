@@ -59,8 +59,10 @@ class Store:
         base=f'SELECT p.company_id,p.period_type,p.period_end,p.fiscal_year,p.fiscal_period,m.name AS metric,m.unit,f.value FROM {r("ft_period_fact")} l JOIN {r("dm_period")} p USING(period_id) JOIN {r("dm_metric")} m USING(metric_id) JOIN {r("ft_financials")} f ON l.fact_id=f.fact_id'
         self.q(f'CREATE OR REPLACE VIEW {r("vw_financial_latest")} AS {base}')
         from .expanded import CATALOG, SKIP
+        from .industry import EXTENSIONS
+        catalog={**CATALOG,**{n:v for group in EXTENSIONS.values() for n,v in group.items()}}
         for name,kind,metrics in [('income_statement','annual',['revenue','gross_profit','operating_income','net_income','eps_basic','eps_diluted']),('income_statement','quarterly',['revenue','gross_profit','operating_income','net_income','eps_basic','eps_diluted']),('balance_sheet','annual',['assets','liabilities','equity','cash','current_assets','current_liabilities','long_term_debt','short_term_debt']),('balance_sheet','quarterly',['assets','liabilities','equity','cash','current_assets','current_liabilities','long_term_debt','short_term_debt']),('cash_flow','annual',['operating_cash_flow','capex']),('cash_flow','quarterly',['operating_cash_flow','capex'])]:
-            metrics += [n for n,(_,g,_) in CATALOG.items() if g==name and n not in SKIP]
+            metrics += [n for n,(_,g,_) in catalog.items() if g==name and n not in SKIP]
             if name=='balance_sheet': metrics += ['liabilities_noncurrent','liabilities_and_stockholders_equity']
             values=','.join("'"+m+"'" for m in metrics); self.q(f'CREATE OR REPLACE VIEW {r("vw_"+name+"_"+kind)} AS SELECT * FROM {r("vw_financial_latest")} WHERE period_type=\'{kind}\' AND metric IN ({values})')
         self.q(f'CREATE OR REPLACE VIEW {r("vw_company_daily_prices")} AS SELECT i.ticker,p.* FROM {r("ft_daily_price")} p JOIN {r("dm_instrument")} i USING(instrument_id)')
@@ -86,40 +88,62 @@ class Store:
 
 def main():
     import yfinance as yf
-    from pymongo import MongoClient
+
     today=date.today(); start=today.replace(year=today.year-2) if not (today.month==2 and today.day==29) else today.replace(year=today.year-2,day=28)
     evidence=Path('pilot-evidence'); evidence.mkdir(exist_ok=True); report={'as_of':str(today),'price_start':str(start)}
     try:
-        # Read only, compare existing normalized Mongo coverage; SEC is canonical for this pilot.
-        try:
-            with MongoClient(os.environ['MONGODB_URI'],serverSelectionTimeoutMS=10000) as mongo:
-                db=mongo[os.getenv('MONGODB_DATABASE','maketdata')]; report['mongo_counts']={n:db[n].count_documents({'cik':{'$in':[CIK,str(CIK),f'{CIK:010d}']}},maxTimeMS=10000) for n in ('financial_annual','financial_quarterly')}
-        except Exception as exc:report['mongo_audit_error']=type(exc).__name__
-        payload=SecClient(os.environ['SEC_USER_AGENT']).company_facts(CIK)
-        report['normalizer_diagnostics']=[]
-        recovery=[]; data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True);
+        from .universe import UNIVERSE, combine
+        from .expanded import CATALOG, SKIP
+        from .earnings import EarningsRecovery
         import pandas as pd
+        client=SecClient(os.environ['SEC_USER_AGENT'])
+        mapping={r['ticker']:int(r['cik_str']) for r in client.tickers()}
+        batches=[]; recovery=[]; report['companies']={}; report['normalizer_diagnostics']=[]
+        report['missing_by_period']=[]; report['q4_missing']=[]
+        for ticker,(cik,industry) in UNIVERSE.items():
+            info=report['companies'][ticker]={'industry':industry,'cik':cik}
+            try:
+                if mapping.get(ticker)!=cik: raise ValueError('SEC identity mismatch')
+                payload=client.company_facts(cik)
+                loader=EarningsRecovery(client,cik,today)
+                data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True,cik=cik,ticker=ticker,eps_loader=loader.get)
+                info['earnings_errors']=loader.errors
+                data['dm_company']=[dict(company_id=cik,name=payload['entityName'])]
+                data['dm_instrument']=[dict(instrument_id=cik,company_id=cik,ticker=ticker,currency='USD')]
+                frame=yf.Ticker(ticker).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
+                data['ft_daily_price'],data['ft_corporate_action']=price_rows(frame,start,today-timedelta(days=1),cik=cik)
+                coverage=Counter(p['period_type'] for p in data['dm_period'])
+                info.update(coverage=dict(coverage),price_rows=len(data['ft_daily_price']))
+                if coverage['annual']!=5 or coverage['quarterly']!=20 or info['price_rows']<480:
+                    raise ValueError('Insufficient period or price coverage')
+                names={m['metric_id']:m['name'] for m in data['dm_metric']}
+                from fundamentals.normalize import TAGS
+                from .industry import EXTENSIONS, applicable
+                for p in data['dm_period']:
+                    present={names[l['metric_id']] for l in data['ft_period_fact'] if l['period_id']==p['period_id']}
+                    candidates=(set(CATALOG)|set(TAGS)|set(EXTENSIONS.get(industry,{})))-SKIP
+                    missing={m:('NOT_APPLICABLE' if not applicable(industry,m) else 'UNRESOLVED') for m in sorted(candidates-present)}
+                    report['missing_by_period'].append(dict(ticker=ticker,period_end=p['period_end'],period_type=p['period_type'],missing=missing))
+                    if p['fiscal_period']=='Q4':
+                        report['q4_missing'].extend(dict(ticker=ticker,period_end=p['period_end'],metric=m) for m in ('eps_basic','eps_diluted','liabilities_noncurrent','liabilities_and_stockholders_equity') if m not in present and applicable(industry,m))
+                batches.append(data); info['status']='STAGED'
+            except Exception as exc:
+                info.update(status='FAILED',error_type=type(exc).__name__,error=str(exc) if isinstance(exc,ValueError) else type(exc).__name__)
         pd.DataFrame(recovery).to_csv(evidence/'recovered_metrics.csv',index=False)
         report['q4_recovery']=recovery
-        from .expanded import CATALOG, SKIP
-        report['candidate_metrics']=sorted(CATALOG)
-        report['missing_by_period']=[dict(period_end=p['period_end'],period_type=p['period_type'],missing_candidates=sorted(set(CATALOG)-SKIP-{m['name'] for m in data['dm_metric'] if any(l['period_id']==p['period_id'] and l['metric_id']==m['metric_id'] for l in data['ft_period_fact'])})) for p in data['dm_period']]
-        report['unacquired_candidates']=sorted(set(CATALOG)-{m['name'] for m in data['dm_metric']})
-        data['dm_company']=[dict(company_id=CIK,name=payload['entityName'])]; data['dm_instrument']=[dict(instrument_id=CIK,company_id=CIK,ticker=TICKER,currency='USD')]
-        frame=yf.Ticker(TICKER).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
-        data['ft_daily_price'],data['ft_corporate_action']=price_rows(frame,start,today-timedelta(days=1))
-        coverage=Counter(p['period_type'] for p in data['dm_period']); report['coverage']=dict(coverage); report['price_rows']=len(data['ft_daily_price'])
-        if coverage['annual']<5 or coverage['quarterly']<20 or report['price_rows']<480:raise RuntimeError('Insufficient pilot coverage; no publishing')
-        store=Store(); store.init(); report['first_merge']={n:store.merge(n,data[n]) for n in TABLES}; report['replay_merge']={n:store.merge(n,data[n]) for n in TABLES} if os.getenv('PILOT_REPLAY','0')=='1' else {}; report['replay_executed']=bool(report['replay_merge'])
+        if len(batches)!=len(UNIVERSE): raise RuntimeError('One or more companies failed acquisition; no publishing')
+        data=combine(batches,TABLES)
+        report['coverage']=dict(Counter(p['period_type'] for p in data['dm_period']))
+        report['price_rows']=len(data['ft_daily_price'])
+        store=Store(); store.init(); report['first_merge']={n:store.merge(n,data[n]) for n in TABLES}; report['replay_merge']={n:store.merge(n,data[n]) for n in TABLES} if os.getenv('PILOT_REPLAY','1')=='1' else {}; report['replay_executed']=bool(report['replay_merge'])
         if any(report['replay_merge'].values()):raise RuntimeError('Replay changed rows')
         store.views(); report['tables']=store.audit()
         views=('vw_financial_latest','vw_financial_ttm','vw_income_statement_annual','vw_income_statement_quarterly','vw_balance_sheet_annual','vw_balance_sheet_quarterly','vw_cash_flow_annual','vw_cash_flow_quarterly','vw_company_daily_prices')
         report['view_counts']={r.view_name:r.n for r in store.q(' UNION ALL '.join(f"SELECT '{v}' AS view_name, COUNT(*) AS n FROM {store.ref(v)}" for v in views))[0]}
-        report['balance_checks']= [dict(r) for r in store.q(f"""SELECT period_type,period_end, MAX(IF(metric='assets',value,NULL))-MAX(IF(metric='liabilities',value,NULL))-MAX(IF(metric='equity',value,NULL)) AS residual FROM {store.ref('vw_financial_latest')} GROUP BY period_type,period_end ORDER BY period_end""")[0]]
-        report['query_bytes_billed']=store.bytes; report['query_jobs']=store.jobs
-        if any(r['residual'] is None or r['residual'] != 0 for r in report['balance_checks']): raise RuntimeError('Balance reconciliation failed')
-        report['q4_missing']=[dict(period_end=p['period_end'],metric=m) for p in data['dm_period'] if p['fiscal_period']=='Q4' for m in ('eps_basic','eps_diluted','liabilities_noncurrent','liabilities_and_stockholders_equity') if not any(l['period_id']==p['period_id'] and l['metric_id']==key(m) for l in data['ft_period_fact'])]
-        report['status']='PARTIAL_Q4_RECOVERY' if report['q4_missing'] else 'PASS_TECHNICAL_PILOT'
+        report['balance_checks']= [dict(r) for r in store.q(f"""SELECT company_id,period_type,period_end, MAX(IF(metric='assets',value,NULL))-MAX(IF(metric='liabilities',value,NULL))-COALESCE(MAX(IF(metric='equity_including_nci',value,NULL)),MAX(IF(metric='equity',value,NULL))+COALESCE(MAX(IF(metric='noncontrolling_interest',value,NULL)),0))-COALESCE(MAX(IF(metric='redeemable_nci',value,NULL)),0) AS residual FROM {store.ref('vw_financial_latest')} GROUP BY company_id,period_type,period_end ORDER BY period_end""")[0]]
+        report['query_bytes_billed']=store.bytes; report['query_jobs']=store.jobs; report['routine_query_target_met']=store.bytes<200*1024**2
+        if any(r['residual'] is None or r['residual'] != 0 for r in report['balance_checks']): report['balance_review_required']=True
+        report['status']='PARTIAL_FIVE_COMPANY_PILOT' if report['q4_missing'] or report.get('balance_review_required') or any(p['missing'] for p in report['missing_by_period']) else 'PASS_FIVE_COMPANY_PILOT'
     except Exception as exc:
         report['status']='FAILED'; report['error_type']=type(exc).__name__;
         if isinstance(exc,ValueError): report['validation_error']=str(exc)

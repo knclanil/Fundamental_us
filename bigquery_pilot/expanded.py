@@ -90,7 +90,10 @@ def pick(payload,tag,unit,end,start,today):
     if len({r['val'] for r in candidates})!=1:return None
     return max(candidates,key=lambda r:r['accn'])
 
-def expand(payload,rows,today):
+def expand(payload,rows,today,ticker="AAPL",eps_loader=None):
+    from .industry import EXTENSIONS, ALIASES
+    from .universe import UNIVERSE
+    catalog={**CATALOG,**EXTENSIONS.get(UNIVERSE.get(ticker,(0,""))[1],{})}
     by={(r['fiscal_year'],r['fiscal_period']):r for r in rows}
     evidence=[]
     for r in rows:
@@ -99,10 +102,14 @@ def expand(payload,rows,today):
         start=next((v.get('start') for k,v in s.items() if k in ('revenue','net_income') and v.get('start')),None)
         if previous and q!='FY':start=str(date.fromisoformat(previous['period_end'])+timedelta(days=1))
         fy_start=next((v.get('start') for k,v in (annual or r)['metric_sources'].items() if k in ('revenue','net_income') and v.get('start')),None)
-        for n,(tag,group,unit) in CATALOG.items():
-            if n in SKIP or n in m:continue
-            instant=n in INSTANT
+        for n,(tag,group,unit) in catalog.items():
+            if n in SKIP or m.get(n) is not None:continue
+            instant=group=="balance_sheet" or n in INSTANT
             direct=pick(payload,tag,unit,end,None if instant else start,today) if instant or start else None
+            if not direct and (instant or start):
+                for alias in ALIASES.get(n,[]):
+                    direct=pick(payload,alias,unit,end,None if instant else start,today)
+                    if direct: tag=alias; break
             if direct:
                 m[n]=direct['val'];s[n]=dict(direct,tag=tag,method='reported');continue
             if group=='cash_flow' and not instant and q in ('Q2','Q3','Q4') and previous and fy_start:
@@ -112,7 +119,14 @@ def expand(payload,rows,today):
         if q=='Q4':
             for item in recover(payload,y,q):
                 n=item['metric']
-                if item['period_end']==end and item['value'] is not None and n not in m:
+                if item['period_end']==end and item['value'] is not None and item.get('filing_date','9999')<=str(today) and m.get(n) is None:
                     m[n]=item['value'];s[n]=item
-                evidence.append(dict(item,ticker='AAPL'))
+                if m.get(n) is None and n.startswith('eps_') and eps_loader:
+                    recovered=eps_loader(end,n)
+                    if recovered:
+                        m[n]=recovered['value']; s[n]=recovered
+                        item.update(recovered,status='RECOVERED')
+                if m.get(n) is not None:
+                    item.update(value=m[n],period_end=end,status='RECOVERED',acquisition_method=s.get(n,{}).get('method',item['acquisition_method']))
+                evidence.append(dict(item,ticker=ticker))
     return evidence
