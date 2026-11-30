@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/bigquery-single-company-pilot.yml"
       - "bigquery_pilot/**"
+      - "v4_mongodb/collector.py"
+      - "v4_mongodb/tests/**"
       - "requirements-bigquery-pilot.txt"
   workflow_dispatch:
 permissions:
