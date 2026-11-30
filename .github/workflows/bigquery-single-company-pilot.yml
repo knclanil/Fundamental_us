@@ -10,6 +10,12 @@ on:
       - "v4_mongodb/tests/**"
       - "requirements-bigquery-pilot.txt"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Run pilot or non-destructive storage benchmark
+        type: choice
+        options: [pilot, storage]
+        default: storage
 permissions:
   contents: read
   id-token: write
@@ -42,6 +48,9 @@ jobs:
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           project_id: ${{ secrets.GCP_PROJECT_ID }}
       - run: python -m bigquery_pilot.run
+        if: ${{ inputs.mode == 'pilot' }}
+      - run: python -m bigquery_pilot.storage_v52
+        if: ${{ inputs.mode != 'pilot' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
