@@ -3,7 +3,7 @@ from datetime import date
 
 ADDITIVE = ('revenue', 'gross_profit', 'operating_income', 'net_income')
 INSTANT = ('assets', 'liabilities', 'equity', 'cash', 'current_assets',
-           'current_liabilities', 'long_term_debt', 'short_term_debt', 'shares')
+           'current_liabilities', 'liabilities_noncurrent', 'liabilities_and_stockholders_equity', 'long_term_debt', 'short_term_debt', 'shares')
 
 
 def complete_q4(annual, quarters):

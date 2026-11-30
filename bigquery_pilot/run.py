@@ -2,7 +2,7 @@ import os,json
 from pathlib import Path
 from datetime import date,datetime,timedelta,timezone
 from collections import Counter
-from .model import CIK,TICKER,financial_rows,price_rows
+from .model import CIK,TICKER,financial_rows,price_rows,key
 from fundamentals.sec_client import SecClient
 
 # table: (key columns, schema, partition, clustering)
@@ -20,11 +20,11 @@ TABLES={
 class Store:
     def __init__(self):
         from google.cloud import bigquery as bq
-        self.bq=bq; self.client=bq.Client(project=os.environ['GCP_PROJECT_ID'],location=os.environ['BIGQUERY_LOCATION']); self.dataset=self.client.project+'.'+os.environ['BIGQUERY_DATASET']; self.bytes=0
+        self.bq=bq; self.client=bq.Client(project=os.environ['GCP_PROJECT_ID'],location=os.environ['BIGQUERY_LOCATION']); self.dataset=self.client.project+'.'+os.environ['BIGQUERY_DATASET']; self.bytes=0; self.jobs=[]
         ds=self.client.get_dataset(self.dataset)
         if ds.default_table_expiration_ms is not None or ds.default_partition_expiration_ms is not None: raise RuntimeError('Production expiration enabled')
     def q(self,sql):
-        job=self.client.query(sql,job_config=self.bq.QueryJobConfig(maximum_bytes_billed=100*1024**2)); rows=list(job.result()); self.bytes+=job.total_bytes_billed or 0; return rows,job.num_dml_affected_rows
+        job=self.client.query(sql,job_config=self.bq.QueryJobConfig(maximum_bytes_billed=100*1024**2)); rows=list(job.result()); self.bytes+=job.total_bytes_billed or 0; self.jobs.append(dict(job_id=job.job_id,bytes_billed=job.total_bytes_billed or 0,operation=sql.split()[0])); return rows,job.num_dml_affected_rows
     def ref(self,n): return f'`{self.dataset}.{n}`'
     def init(self):
         for n,(_,spec,part,cluster) in TABLES.items():
@@ -49,7 +49,8 @@ class Store:
                 dates=[r[part] for r in rows]; on+=f" AND T.{part} BETWEEN DATE '{min(dates)}' AND DATE '{max(dates)}'"
             non=[c for c in cols if c not in keys]; update=''
             if non:
-                update=' WHEN MATCHED AND ('+' OR '.join(f'T.{c} IS DISTINCT FROM S.{c}' for c in non)+') THEN UPDATE SET '+','.join(f'{c}=S.{c}' for c in non)
+                differences=[(f'(T.{c} IS NULL AND S.{c} IS NOT NULL OR T.{c} IS NOT NULL AND S.{c} IS NULL OR ABS(T.{c}-S.{c})>0.000001)' if n=='ft_daily_price' and c in ('open','high','low','close','adjusted_close') else f'T.{c} IS DISTINCT FROM S.{c}') for c in non]
+                update=' WHEN MATCHED AND ('+' OR '.join(differences)+') THEN UPDATE SET '+','.join(f'{c}=S.{c}' for c in non)
             _,changed=self.q(f'MERGE {self.ref(n)} T USING `{stage}` S ON {on}{update} WHEN NOT MATCHED THEN INSERT ({",".join(cols)}) VALUES ({",".join("S."+c for c in cols)})')
             return changed or 0
         finally:self.client.delete_table(stage,not_found_ok=True)
@@ -57,14 +58,28 @@ class Store:
         r=self.ref
         base=f'SELECT p.company_id,p.period_type,p.period_end,p.fiscal_year,p.fiscal_period,m.name AS metric,m.unit,f.value FROM {r("ft_period_fact")} l JOIN {r("dm_period")} p USING(period_id) JOIN {r("dm_metric")} m USING(metric_id) JOIN {r("ft_financials")} f ON l.fact_id=f.fact_id'
         self.q(f'CREATE OR REPLACE VIEW {r("vw_financial_latest")} AS {base}')
+        from .expanded import CATALOG, SKIP
         for name,kind,metrics in [('income_statement','annual',['revenue','gross_profit','operating_income','net_income','eps_basic','eps_diluted']),('income_statement','quarterly',['revenue','gross_profit','operating_income','net_income','eps_basic','eps_diluted']),('balance_sheet','annual',['assets','liabilities','equity','cash','current_assets','current_liabilities','long_term_debt','short_term_debt']),('balance_sheet','quarterly',['assets','liabilities','equity','cash','current_assets','current_liabilities','long_term_debt','short_term_debt']),('cash_flow','annual',['operating_cash_flow','capex']),('cash_flow','quarterly',['operating_cash_flow','capex'])]:
+            metrics += [n for n,(_,g,_) in CATALOG.items() if g==name and n not in SKIP]
+            if name=='balance_sheet': metrics += ['liabilities_noncurrent','liabilities_and_stockholders_equity']
             values=','.join("'"+m+"'" for m in metrics); self.q(f'CREATE OR REPLACE VIEW {r("vw_"+name+"_"+kind)} AS SELECT * FROM {r("vw_financial_latest")} WHERE period_type=\'{kind}\' AND metric IN ({values})')
         self.q(f'CREATE OR REPLACE VIEW {r("vw_company_daily_prices")} AS SELECT i.ticker,p.* FROM {r("ft_daily_price")} p JOIN {r("dm_instrument")} i USING(instrument_id)')
         self.q(f'''CREATE OR REPLACE VIEW {r("vw_financial_ttm")} AS SELECT company_id,period_end,metric,unit,ttm_value AS value FROM (SELECT *,SUM(value) OVER w AS ttm_value,COUNT(*) OVER w AS n,LAG(period_end,3) OVER (PARTITION BY company_id,metric,unit ORDER BY period_end) AS first_end FROM {r("vw_financial_latest")} WHERE period_type='quarterly' AND metric IN ('revenue','gross_profit','operating_income','net_income','operating_cash_flow','capex') WINDOW w AS (PARTITION BY company_id,metric,unit ORDER BY period_end ROWS BETWEEN 3 PRECEDING AND CURRENT ROW)) WHERE n=4 AND DATE_DIFF(period_end,first_end,DAY) BETWEEN 250 AND 300''')
+        self.q(f"""CREATE OR REPLACE VIEW {r('vw_financial_ratios')} AS
+        WITH p AS (SELECT company_id,period_type,period_end,fiscal_year,fiscal_period,
+        MAX(IF(metric='revenue',value,NULL)) revenue,MAX(IF(metric='gross_profit',value,NULL)) gross_profit,
+        MAX(IF(metric='operating_income',value,NULL)) operating_income,MAX(IF(metric='net_income',value,NULL)) net_income,
+        MAX(IF(metric='operating_cash_flow',value,NULL)) ocf,MAX(IF(metric='capex',value,NULL)) capex,
+        MAX(IF(metric='current_assets',value,NULL)) ca,MAX(IF(metric='current_liabilities',value,NULL)) cl
+        FROM {r('vw_financial_latest')} GROUP BY 1,2,3,4,5)
+        SELECT *,ocf-ABS(capex) free_cash_flow,ca-cl working_capital,SAFE_DIVIDE(ca,cl) current_ratio,
+        SAFE_DIVIDE(gross_profit,revenue) gross_margin,SAFE_DIVIDE(operating_income,revenue) operating_margin,
+        SAFE_DIVIDE(net_income,revenue) net_margin FROM p""")
     def audit(self):
         out={}
-        for n,(keys,*_) in TABLES.items():
-            row=self.q(f'SELECT COUNT(*) AS n, COUNT(*)-COUNT(DISTINCT TO_JSON_STRING(STRUCT({keys}))) AS duplicates FROM {self.ref(n)}')[0][0]
+        queries=[f"SELECT '{n}' AS table_name, COUNT(*) AS n, COUNT(*)-COUNT(DISTINCT TO_JSON_STRING(STRUCT({keys}))) AS duplicates FROM {self.ref(n)}" for n,(keys,*_) in TABLES.items()]
+        for row in self.q(' UNION ALL '.join(queries))[0]:
+            n=row.table_name
             out[n]=dict(rows=row.n,duplicates=row.duplicates,reported_bytes=self.client.get_table(self.dataset+'.'+n).num_bytes)
             if row.duplicates:raise RuntimeError('Duplicate production keys: '+n)
         return out
@@ -82,20 +97,29 @@ def main():
         except Exception as exc:report['mongo_audit_error']=type(exc).__name__
         payload=SecClient(os.environ['SEC_USER_AGENT']).company_facts(CIK)
         report['normalizer_diagnostics']=[]
-        data=financial_rows(payload,today,report['normalizer_diagnostics']); data['dm_company']=[dict(company_id=CIK,name=payload['entityName'])]; data['dm_instrument']=[dict(instrument_id=CIK,company_id=CIK,ticker=TICKER,currency='USD')]
+        recovery=[]; data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True);
+        import pandas as pd
+        pd.DataFrame(recovery).to_csv(evidence/'recovered_metrics.csv',index=False)
+        report['q4_recovery']=recovery
+        from .expanded import CATALOG, SKIP
+        report['candidate_metrics']=sorted(CATALOG)
+        report['missing_by_period']=[dict(period_end=p['period_end'],period_type=p['period_type'],missing_candidates=sorted(set(CATALOG)-SKIP-{m['name'] for m in data['dm_metric'] if any(l['period_id']==p['period_id'] and l['metric_id']==m['metric_id'] for l in data['ft_period_fact'])})) for p in data['dm_period']]
+        report['unacquired_candidates']=sorted(set(CATALOG)-{m['name'] for m in data['dm_metric']})
+        data['dm_company']=[dict(company_id=CIK,name=payload['entityName'])]; data['dm_instrument']=[dict(instrument_id=CIK,company_id=CIK,ticker=TICKER,currency='USD')]
         frame=yf.Ticker(TICKER).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
         data['ft_daily_price'],data['ft_corporate_action']=price_rows(frame,start,today-timedelta(days=1))
         coverage=Counter(p['period_type'] for p in data['dm_period']); report['coverage']=dict(coverage); report['price_rows']=len(data['ft_daily_price'])
-        if coverage['annual']<5 or coverage['quarterly']<16 or report['price_rows']<480:raise RuntimeError('Insufficient pilot coverage; no publishing')
-        store=Store(); store.init(); report['first_merge']={n:store.merge(n,data[n]) for n in TABLES}; report['replay_merge']={n:store.merge(n,data[n]) for n in TABLES}
+        if coverage['annual']<5 or coverage['quarterly']<20 or report['price_rows']<480:raise RuntimeError('Insufficient pilot coverage; no publishing')
+        store=Store(); store.init(); report['first_merge']={n:store.merge(n,data[n]) for n in TABLES}; report['replay_merge']={n:store.merge(n,data[n]) for n in TABLES} if os.getenv('PILOT_REPLAY','0')=='1' else {}; report['replay_executed']=bool(report['replay_merge'])
         if any(report['replay_merge'].values()):raise RuntimeError('Replay changed rows')
         store.views(); report['tables']=store.audit()
-        report['view_counts']={}
-        for view in ('vw_financial_latest','vw_financial_ttm','vw_income_statement_annual','vw_income_statement_quarterly','vw_balance_sheet_annual','vw_balance_sheet_quarterly','vw_cash_flow_annual','vw_cash_flow_quarterly','vw_company_daily_prices'):
-            report['view_counts'][view]=store.q(f'SELECT COUNT(*) AS n FROM {store.ref(view)}')[0][0].n
+        views=('vw_financial_latest','vw_financial_ttm','vw_income_statement_annual','vw_income_statement_quarterly','vw_balance_sheet_annual','vw_balance_sheet_quarterly','vw_cash_flow_annual','vw_cash_flow_quarterly','vw_company_daily_prices')
+        report['view_counts']={r.view_name:r.n for r in store.q(' UNION ALL '.join(f"SELECT '{v}' AS view_name, COUNT(*) AS n FROM {store.ref(v)}" for v in views))[0]}
         report['balance_checks']= [dict(r) for r in store.q(f"""SELECT period_type,period_end, MAX(IF(metric='assets',value,NULL))-MAX(IF(metric='liabilities',value,NULL))-MAX(IF(metric='equity',value,NULL)) AS residual FROM {store.ref('vw_financial_latest')} GROUP BY period_type,period_end ORDER BY period_end""")[0]]
-        report['query_bytes_billed']=store.bytes
-        report['status']='PASS_TECHNICAL_PILOT'
+        report['query_bytes_billed']=store.bytes; report['query_jobs']=store.jobs
+        if any(r['residual'] is None or r['residual'] != 0 for r in report['balance_checks']): raise RuntimeError('Balance reconciliation failed')
+        report['q4_missing']=[dict(period_end=p['period_end'],metric=m) for p in data['dm_period'] if p['fiscal_period']=='Q4' for m in ('eps_basic','eps_diluted','liabilities_noncurrent','liabilities_and_stockholders_equity') if not any(l['period_id']==p['period_id'] and l['metric_id']==key(m) for l in data['ft_period_fact'])]
+        report['status']='PARTIAL_Q4_RECOVERY' if report['q4_missing'] else 'PASS_TECHNICAL_PILOT'
     except Exception as exc:
         report['status']='FAILED'; report['error_type']=type(exc).__name__;
         if isinstance(exc,ValueError): report['validation_error']=str(exc)

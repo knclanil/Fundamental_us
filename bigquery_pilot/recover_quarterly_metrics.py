@@ -63,7 +63,7 @@ def recover(payload, year, quarter):
                 equity = select(payload, 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest', 'USD', end, accession=acc)
                 if total and total['val'] >= current['val']:
                     value = total['val'] - current['val']; sources = [total,current]; method = 'DERIVED_LIABILITIES_MINUS_CURRENT'
-                elif assets and equity and assets['val']-equity['val'] >= current['val']:
+                elif assets and equity and assets['val']-equity['val'] >= current['val'] and not facts(payload, 'TemporaryEquityCarryingAmountAttributableToParent') and not facts(payload, 'RedeemableNoncontrollingInterestEquityCarryingAmount'):
                     value = assets['val']-equity['val']-current['val']; sources = [assets,equity,current]; method = 'DERIVED_ASSETS_MINUS_CONSOLIDATED_EQUITY_MINUS_CURRENT'
         yield dict(fiscal_year=year,fiscal_quarter=quarter,period_start=start,period_end=end,metric=metric,xbrl_tag=tag,unit=unit,value=value,acquisition_method=method,accession_number=';'.join(sorted({r.get('accn','') for r in sources})),filing_date=max((r.get('filed','') for r in sources),default=''),status='RECOVERED' if value is not None else 'MISSING',source='SEC_COMPANY_FACTS')
 
