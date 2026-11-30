@@ -1,0 +1,2 @@
+# 5.1.6 partial candidate
+Adds exact-date mismatch diagnostics and identity-supported Yahoo recovery for noncurrent liabilities and cost of revenue. Equity residual is deliberately excluded because temporary equity may be present. No nearest-date matching or EPS estimates. Existing SEC values remain authoritative. Live validation, historical EPS, dimensional extraction, canonical cross-tag subtraction, investment aggregation, TTM gates and query optimization remain pending.
