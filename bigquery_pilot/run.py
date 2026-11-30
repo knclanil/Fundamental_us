@@ -120,6 +120,7 @@ def main():
                 stock=yf.Ticker(ticker)
                 data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True,cik=cik,ticker=ticker,eps_loader=eps_loader,accession_ciks=accessions if identity['historical_ciks'] else None,company_id=company_id,yahoo_stock=stock,yahoo_report=report['yahoo_recovery'])
                 info['earnings_errors']=[e for loader in loaders for e in loader.errors]
+                info['earnings_attempts']=[e for loader in loaders for e in loader.attempts]
                 data['dm_company']=[dict(company_id=company_id,name=payload['entityName'])]
                 data['dm_instrument']=[dict(instrument_id=company_id,company_id=company_id,ticker=ticker,currency='USD')]
                 frame=stock.history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)

@@ -7,13 +7,16 @@ from decimal import Decimal,InvalidOperation
 from bs4 import BeautifulSoup
 from .html_eps import parse_html_eps
 from .disclosure import parse_disclosure
+from .historical import discover
 
 class EarningsRecovery:
     def __init__(self,client,cik,today):
-        self.client=client; self.cik=cik; self.today=today; self.errors=[]; self.cache={}; self.filings=None
+        self.client=client; self.cik=cik; self.today=today; self.errors=[]; self.cache={}; self.filings={}; self.documents={}; self.attempts=[]
     def html(self,url):
-        time.sleep(self.client.min_interval)
-        r=self.client.session.get(url,timeout=35); r.raise_for_status(); return BeautifulSoup(r.content,'html.parser')
+        if url not in self.documents:
+            time.sleep(self.client.min_interval)
+            r=self.client.session.get(url,timeout=35,headers={'Accept':'text/html'}); r.raise_for_status(); self.documents[url]=r.content
+        return BeautifulSoup(self.documents[url],'html.parser')
     def get(self,end,metric):
         if end not in self.cache:
             self.cache[end]={}
@@ -21,27 +24,28 @@ class EarningsRecovery:
             except Exception as exc: self.errors.append({'period_end':end,'error':type(exc).__name__})
         return self.cache[end].get(metric)
     def scan(self,end):
-        if self.filings is None:
-            self.filings=self.client.get_json(f'https://data.sec.gov/submissions/CIK{self.cik:010d}.json')['filings']['recent']
-        f=self.filings; found={}; stop=date.fromisoformat(end)+timedelta(days=100)
-        for i,form in enumerate(f['form']):
-            filed=f['filingDate'][i]
-            if form not in ('8-K','8-K/A','10-K','10-K/A','10-Q','10-Q/A') or not end<=filed<=min(str(stop),str(self.today)): continue
-            if form.startswith('8-K') and '2.02' not in f.get('items',['']*len(f['form']))[i]: continue
-            acc=f['accessionNumber'][i]; base=f'https://www.sec.gov/Archives/edgar/data/{self.cik}/{acc.replace("-", "")}/'
-            docs=[f['primaryDocument'][i]] if form.startswith(('10-K','10-Q')) else []
+        found={}
+        for form,filed,acc,primary in discover(self.client,self.cik,end,self.today,self.filings,self.errors):
+            base=f'https://www.sec.gov/Archives/edgar/data/{self.cik}/{acc.replace("-", "")}/'
+            docs=[primary] if form.startswith(('10-K','10-Q')) else []
             if form.startswith('8-K'):
-                index=self.html(base+acc+'-index.htm')
+                try: index=self.html(base+acc+'-index.htm')
+                except Exception as exc:
+                    self.errors.append(dict(period_end=end,accession=acc,error=type(exc).__name__)); continue
                 for row in index.find_all('tr'):
                     cells=row.find_all('td')
                     if len(cells)>=4 and cells[3].get_text(strip=True).upper().startswith('EX-99.1'):
                         link=cells[2].find('a'); name=link.get('href','').split('/')[-1] if link else ''
                         if name.endswith(('.htm','.html')): docs.append(name)
             for doc in docs:
-                soup=self.html(base+doc)
-                tagged=parse_eps(soup,end)
-                disclosure=parse_disclosure(soup,end)
-                untagged=parse_html_eps(soup,end) if form.startswith("8-K") else {}
+                try:
+                    soup=self.html(base+doc)
+                    tagged=parse_eps(soup,end)
+                    disclosure=parse_disclosure(soup,end)
+                    untagged=parse_html_eps(soup,end) if form.startswith("8-K") else {}
+                except Exception as exc:
+                    self.errors.append(dict(period_end=end,url=base+doc,error=type(exc).__name__)); continue
+                self.attempts.append(dict(period_end=end,url=base+doc,form=form,metrics=sorted(set(tagged)|set(disclosure)|set(untagged))))
                 for metric,value in {**untagged,**disclosure,**tagged}.items():
                     found.setdefault(metric,[]).append(dict(value=value,source="SEC_INLINE_XBRL" if metric in tagged else "SEC_EPS_TEXT_BLOCK" if metric in disclosure else "SEC_EARNINGS_HTML",acquisition_method="REPORTED" if metric in tagged else "RECOVERED_HTML",accession_number=acc,filing_date=filed,url=base+doc,period_end=end))
         return {m:max(rows,key=lambda r:r['filing_date']) for m,rows in found.items() if len({r['value'] for r in rows})==1}
