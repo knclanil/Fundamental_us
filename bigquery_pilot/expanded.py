@@ -80,7 +80,7 @@ beginning_cash CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents
 ending_cash CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'''}
 CATALOG={name:(tag,group,'shares' if name.startswith('weighted_average_') else 'USD') for group,lines in GROUPS.items() for name,tag in (line.split() for line in lines.splitlines())}
 # Beginning cash and net income are intentionally not duplicated as canonical facts.
-SKIP={'beginning_cash','cash_flow_net_income'}
+SKIP=set()
 INSTANT={n for n,(_,g,_) in CATALOG.items() if g=='balance_sheet'}|{'ending_cash'}
 
 def pick(payload,tag,unit,end,start,today):
@@ -104,6 +104,15 @@ def expand(payload,rows,today,ticker="AAPL",eps_loader=None):
         fy_start=next((v.get('start') for k,v in (annual or r)['metric_sources'].items() if k in ('revenue','net_income') and v.get('start')),None)
         for n,(tag,group,unit) in catalog.items():
             if n in SKIP or m.get(n) is not None:continue
+            if n=='beginning_cash':
+                if start:
+                    opening=str(date.fromisoformat(start)-timedelta(days=1))
+                    fact=pick(payload,tag,unit,opening,None,today)
+                    if fact: m[n]=fact['val']; s[n]=dict(fact,tag=tag,method='opening_cash_snapshot')
+                continue
+            if n=='cash_flow_net_income':
+                # NetIncomeLoss alone does not establish cash-flow statement scope.
+                continue
             instant=group=="balance_sheet" or n in INSTANT
             direct=pick(payload,tag,unit,end,None if instant else start,today) if instant or start else None
             if not direct and (instant or start):
@@ -112,11 +121,25 @@ def expand(payload,rows,today,ticker="AAPL",eps_loader=None):
                     if direct: tag=alias; break
             if direct:
                 m[n]=direct['val'];s[n]=dict(direct,tag=tag,method='reported');continue
-            if group=='cash_flow' and not instant and q in ('Q2','Q3','Q4') and previous and fy_start:
-                a=pick(payload,tag,unit,end,fy_start,today); b=pick(payload,tag,unit,previous['period_end'],fy_start,today)
+            if group in ('cash_flow','income_statement') and unit=='USD' and not instant and q in ('Q2','Q3','Q4') and previous and fy_start:
+                # Same-concept recovery only until cross-tag accounting equivalence is verified.
+                a=b=None
+                for candidate in (tag,*ALIASES.get(n,[])):
+                    a=pick(payload,candidate,unit,end,fy_start,today); b=pick(payload,candidate,unit,previous['period_end'],fy_start,today)
+                    if a and b:
+                        tag=candidate; break
                 if a and b:
                     m[n]=a['val']-b['val'];s[n]=dict(method='ytd_difference',current=a,previous=b,tag=tag)
+        if q=='Q4' and annual:
+            from fundamentals.normalize import INSTANT as CORE_INSTANT
+            for n in CORE_INSTANT | INSTANT | {n for n,(_,g,_) in catalog.items() if g=='balance_sheet'}:
+                if n in annual['metrics'] and n in annual['metric_sources']:
+                    m[n]=annual['metrics'][n]; s[n]=annual['metric_sources'][n]
         if q=='Q4':
+            for n in ('weighted_average_basic','weighted_average_diluted'):
+                if m.get(n) is None and eps_loader:
+                    recovered=eps_loader(end,n)
+                    if recovered: m[n]=recovered['value']; s[n]=recovered
             for item in recover(payload,y,q):
                 n=item['metric']
                 if item['period_end']==end and item['value'] is not None and item.get('filing_date','9999')<=str(today) and m.get(n) is None:

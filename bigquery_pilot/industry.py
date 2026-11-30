@@ -4,7 +4,7 @@ EXTENSIONS={
  'energy':{'exploration_expense':('ExplorationExpense','income_statement','USD'), 'asset_retirement_obligation':('AssetRetirementObligation','balance_sheet','USD')},
  'reit':{'rental_revenue':('OperatingLeaseLeaseIncome','income_statement','USD'), 'real_estate_net':('RealEstateInvestmentPropertyNet','balance_sheet','USD')},
  'retail':{}, 'technology':{}}
-ALIASES={'cost_of_revenue':['CostOfGoodsAndServicesSold','CostOfGoodsSold'], 'short_term_investments':['MarketableSecuritiesCurrent'], 'long_term_investments':['MarketableSecuritiesNoncurrent'], 'purchase_investments':['PaymentsToAcquireAvailableForSaleSecuritiesDebt'], 'sale_investments':['ProceedsFromSaleOfAvailableForSaleSecuritiesDebt'], 'maturity_investments':['ProceedsFromMaturitiesPrepaymentsAndCallsOfAvailableForSaleSecurities'], 'interest_income':['InterestAndDividendIncomeOperating','InterestIncomeOperating']}
+ALIASES={'cost_of_revenue':['CostOfGoodsAndServicesSold','CostOfGoodsSold'], 'short_term_investments':['MarketableSecuritiesCurrent'], 'long_term_investments':['MarketableSecuritiesNoncurrent'], 'interest_income':['InterestIncomeOperating'], 'credit_loss_provision':['ProvisionForCreditLossesExpensed','ProvisionForLoanLeaseAndOtherLosses']}
 def applicable(industry,metric):
     # Unclassified balance sheets do not require conventional current/noncurrent totals.
     return not (industry=='banking' and metric in {'gross_profit','cost_of_revenue','current_assets','current_liabilities','liabilities_noncurrent','noncurrent_assets'})

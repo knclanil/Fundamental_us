@@ -41,21 +41,22 @@ class EarningsRecovery:
         return {m:max(rows,key=lambda r:r['filing_date']) for m,rows in found.items() if len({r['value'] for r in rows})==1}
 
 def parse_eps(soup,end):
-    contexts={}; units=set()
+    contexts={}; units={}
     for node in soup.find_all(lambda t:t.name.split(':')[-1]=='unit'):
         measures=[x.get_text(strip=True).split(':')[-1] for x in node.find_all(lambda t:t.name.split(':')[-1]=='measure')]
-        if measures==['USD','shares']: units.add(node.get('id'))
+        if measures==['USD','shares']: units[node.get('id')]='USD/shares'
+        elif measures==['shares']: units[node.get('id')]='shares'
     for node in soup.find_all(lambda t:t.name.split(':')[-1]=='context'):
         if node.find(lambda t:t.name.split(':')[-1] in ('segment','scenario')): continue
         start=node.find(lambda t:t.name.split(':')[-1]=='startdate'); finish=node.find(lambda t:t.name.split(':')[-1]=='enddate')
         if start and finish and finish.get_text(strip=True)==end and 75<=(date.fromisoformat(end)-date.fromisoformat(start.get_text(strip=True))).days+1<=105: contexts[node.get('id')]=True
     out={}
     for node in soup.find_all(lambda t:t.name.split(':')[-1]=='nonfraction'):
-        metric={'us-gaap:earningspersharebasic':'eps_basic','us-gaap:earningspersharediluted':'eps_diluted'}.get(node.get('name','').lower())
-        if not metric or node.get('contextref') not in contexts or node.get('unitref') not in units: continue
+        metric={'us-gaap:earningspersharebasic':'eps_basic','us-gaap:earningspersharediluted':'eps_diluted','us-gaap:weightedaveragenumberofsharesoutstandingbasic':'weighted_average_basic','us-gaap:weightedaveragenumberofdilutedsharesoutstanding':'weighted_average_diluted'}.get(node.get('name','').lower())
+        if not metric or node.get('contextref') not in contexts or units.get(node.get('unitref')) != ('shares' if metric.startswith('weighted_') else 'USD/shares'): continue
         try:
             value=Decimal(node.get_text(strip=True).replace(',',''))*10**int(node.get('scale','0'))
             if node.get('sign')=='-':value=-value
-            if value.is_finite():out.setdefault(metric,set()).add(float(value))
+            if value.is_finite():out.setdefault(metric,set()).add(value)
         except (InvalidOperation,ValueError):continue
     return {m:next(iter(v)) for m,v in out.items() if len(v)==1}

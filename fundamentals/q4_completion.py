@@ -2,7 +2,7 @@
 from datetime import date
 
 ADDITIVE = ('revenue', 'gross_profit', 'operating_income', 'net_income')
-INSTANT = ('assets', 'liabilities', 'equity', 'cash', 'current_assets',
+INSTANT = ('assets', 'liabilities', 'equity', 'equity_including_nci', 'noncontrolling_interest', 'redeemable_nci', 'cash', 'current_assets',
            'current_liabilities', 'liabilities_noncurrent', 'liabilities_and_stockholders_equity', 'long_term_debt', 'short_term_debt', 'shares')
 
 

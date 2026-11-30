@@ -4,7 +4,7 @@ import calendar
 from .q4_completion import complete_q4
 
 TAGS = {
-    'revenue': ['RevenueFromContractWithCustomerExcludingAssessedTax','Revenues','SalesRevenueNet','RevenueFromContractWithCustomerIncludingAssessedTax'],
+    'revenue': ['RevenueFromContractWithCustomerExcludingAssessedTax','Revenues','SalesRevenueNet','RevenueFromContractWithCustomerIncludingAssessedTax','RevenuesNetOfInterestExpense'],
     'gross_profit':['GrossProfit'], 'operating_income':['OperatingIncomeLoss'],
     'net_income':['NetIncomeLoss','ProfitLoss'],
     'eps_basic':['EarningsPerShareBasic'], 'eps_diluted':['EarningsPerShareDiluted'],
@@ -367,7 +367,7 @@ def normalize(payload,years=5,today=None):
     annual_years=sorted({r['fiscal_year'] for r in result if r['period_type']=='annual'},reverse=True)
     if len(annual_years)>years:
         keep=set(annual_years[:years])
-        result=[r for r in result if r['fiscal_year'] in keep]
+        result=[r for r in result if r['fiscal_year'] in keep or r['period_type']=='quarterly']
     return sorted(result,key=lambda r:(r['period_end'],r['period_type']))
 
 

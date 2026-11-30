@@ -22,6 +22,7 @@ def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=Fal
     if expanded:
         evidence=expand(payload,normalized,today,ticker=ticker,eps_loader=eps_loader)
         if recovery is not None: recovery.extend(evidence)
+    normalized = sorted([r for r in normalized if r["period_type"]=="annual"], key=lambda r:r["period_end"])[-5:] + sorted([r for r in normalized if r["period_type"]=="quarterly"], key=lambda r:r["period_end"])[-20:]
     for r in normalized:
         p=key(cik,r['period_type'],r['period_end'])
         periods[p]=dict(period_id=p,company_id=cik,period_type=r['period_type'],period_end=r['period_end'],fiscal_year=r['fiscal_year'],fiscal_period=r['fiscal_period'])
