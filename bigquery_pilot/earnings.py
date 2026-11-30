@@ -34,18 +34,19 @@ class EarningsRecovery:
                     self.errors.append(dict(period_end=end,accession=acc,error=type(exc).__name__)); continue
                 for row in index.find_all('tr'):
                     cells=row.find_all('td')
-                    if len(cells)>=4 and cells[3].get_text(strip=True).upper().startswith('EX-99.1'):
+                    if len(cells)>=4 and cells[3].get_text(strip=True).upper().startswith('EX-99'):
                         link=cells[2].find('a'); name=link.get('href','').split('/')[-1] if link else ''
                         if name.endswith(('.htm','.html')): docs.append(name)
-            for doc in docs:
+            for doc in dict.fromkeys(docs):
                 try:
                     soup=self.html(base+doc)
                     tagged=parse_eps(soup,end)
                     disclosure=parse_disclosure(soup,end)
-                    untagged=parse_html_eps(soup,end) if form.startswith("8-K") else {}
+                    diagnostics=[]
+                    untagged=parse_html_eps(soup,end,diagnostics)
                 except Exception as exc:
                     self.errors.append(dict(period_end=end,url=base+doc,error=type(exc).__name__)); continue
-                self.attempts.append(dict(period_end=end,url=base+doc,form=form,metrics=sorted(set(tagged)|set(disclosure)|set(untagged))))
+                self.attempts.append(dict(period_end=end,url=base+doc,form=form,table_diagnostics=diagnostics,metrics=sorted(set(tagged)|set(disclosure)|set(untagged))))
                 for metric,value in {**untagged,**disclosure,**tagged}.items():
                     found.setdefault(metric,[]).append(dict(value=value,source="SEC_INLINE_XBRL" if metric in tagged else "SEC_EPS_TEXT_BLOCK" if metric in disclosure else "SEC_EARNINGS_HTML",acquisition_method="REPORTED" if metric in tagged else "RECOVERED_HTML",accession_number=acc,filing_date=filed,url=base+doc,period_end=end))
         return {m:max(rows,key=lambda r:r['filing_date']) for m,rows in found.items() if len({r['value'] for r in rows})==1}

@@ -1,0 +1,4 @@
+# 5.1.9 partial document intelligence candidate
+Based on 5.1.8. Scan all HTML EX-99 exhibits, deduplicate document names, enable HTML EPS fallback for periodic filings, support indented labels and footnote markers, normalize split date punctuation and log rejected quarter columns and numeric cells. Existing conflict rejection retained. No schema or workflow changes.
+
+28 local pilot tests passed; new fixtures are synthetic. SEC download failed with DNS resolution error in development environment. No original filing verification or live database run. Remaining: real fixtures, narrative extraction, robust multi-column currency handling, split-adjustment checks, Walmart liability fix, cross-tag normalization, local LLM, persistent caching, independent validation and query optimization. Pilot only; do not expand universe.
