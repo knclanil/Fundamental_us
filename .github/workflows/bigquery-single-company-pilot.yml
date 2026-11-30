@@ -1,5 +1,11 @@
 name: BigQuery - Single Company Pilot
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/bigquery-single-company-pilot.yml"
+      - "bigquery_pilot/**"
+      - "requirements-bigquery-pilot.txt"
   workflow_dispatch:
 permissions:
   contents: read
