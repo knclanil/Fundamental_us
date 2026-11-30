@@ -1,3 +1,4 @@
+from fundamentals.filing_forms import ANNUAL, INTERIM, PERIODIC
 """Read-only SEC Company Facts recovery experiment; never writes databases."""
 import os
 from datetime import date, timedelta
@@ -20,7 +21,7 @@ def days(row):
 def period_end(payload, year, quarter):
     """Use filing fiscal labels only to locate the actual reporting dates."""
     annual = quarter == 'Q4'
-    forms = ('10-K', '10-K/A') if annual else ('10-Q', '10-Q/A')
+    forms = tuple(f for f in PERIODIC if f.removesuffix('/A') in (ANNUAL if annual else INTERIM))
     bounds = (350, 380) if annual else (75, 105)
     candidates = [r['end'] for tag in ('NetIncomeLoss', 'OperatingIncomeLoss', 'RevenueFromContractWithCustomerExcludingAssessedTax')
                   for r in facts(payload, tag) if r.get('fy') == year and r.get('fp') == ('FY' if annual else quarter)
@@ -32,7 +33,7 @@ def select(payload, tag, unit, end, start=None, accession=None):
     if not end or (unit != 'USD' and not start):
         return None
     rows = [r for r in facts(payload, tag, unit) if r.get('end') == end
-            and r.get('form') in ('10-K','10-K/A','10-Q','10-Q/A','8-K','8-K/A')
+            and r.get('form') in PERIODIC+('8-K','8-K/A')
             and (not r.get('start') if unit == 'USD' else r.get('start') == start and 75 <= days(r) <= 105)
             and (accession is None or r.get('accn') == accession)]
     if not rows:

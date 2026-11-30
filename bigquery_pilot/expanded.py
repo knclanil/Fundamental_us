@@ -1,3 +1,4 @@
+from fundamentals.filing_forms import ANNUAL, INTERIM, PERIODIC
 """Pilot-only metric expansion. Missing observations are evidence, never zero facts."""
 from datetime import date,timedelta
 from collections import defaultdict
@@ -84,7 +85,7 @@ SKIP=set()
 INSTANT={n for n,(_,g,_) in CATALOG.items() if g=='balance_sheet'}|{'ending_cash'}
 
 def pick(payload,tag,unit,end,start,today):
-    candidates=[r for r in facts(payload,tag,unit) if r.get('end')==end and r.get('start')==start and r.get('filed','9999')<=str(today) and r.get('form') in ('10-K','10-Q','10-K/A','10-Q/A') and not r.get('segment') and not r.get('dimensions') and r.get('accn')]
+    candidates=[r for r in facts(payload,tag,unit) if r.get('end')==end and r.get('start')==start and r.get('filed','9999')<=str(today) and r.get('form') in PERIODIC and not r.get('segment') and not r.get('dimensions') and r.get('accn')]
     if not candidates:return None
     latest=max(r['filed'] for r in candidates); candidates=[r for r in candidates if r['filed']==latest]
     if len({r['val'] for r in candidates})!=1:return None

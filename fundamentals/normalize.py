@@ -25,7 +25,8 @@ TAGS = {
 }
 UNITS={'eps_basic':'USD/shares','eps_diluted':'USD/shares','shares':'shares'}
 INSTANT={'assets','liabilities','liabilities_and_stockholders_equity','liabilities_noncurrent','equity_including_nci','noncontrolling_interest','redeemable_nci','equity','cash','current_assets','current_liabilities','long_term_debt','short_term_debt','shares'}
-FORMS={'10-K','10-Q'}
+from .filing_forms import ANNUAL, INTERIM, PERIODIC
+FORMS=set(PERIODIC)
 
 def _shift_months(day, months):
     index = day.year * 12 + day.month - 1 + months
@@ -47,7 +48,7 @@ def _fiscal_calendar(gaap, today):
                 end = date.fromisoformat(obs['end'])
                 start = date.fromisoformat(obs['start'])
                 filed = date.fromisoformat(obs['filed'])
-                if (obs.get('form') in ('10-K',) and
+                if (obs.get('form') in ANNUAL and
                         330 <= (end-start).days+1 <= 380 and filed <= today and end <= today):
                     ends.append(end)
             except (ValueError, TypeError, KeyError):
@@ -61,7 +62,7 @@ def _fiscal_calendar(gaap, today):
             for obs in (gaap.get(tag) or {}).get('units', {}).get('USD', []):
                 try:
                     start=date.fromisoformat(obs['start']); end=date.fromisoformat(obs['end'])
-                    if (obs.get('form') in ('10-Q',) and
+                    if (obs.get('form') in INTERIM and
                         obs.get('fp')=='Q1' and 70 <= (end-start).days+1 <= 110):
                         ends.append(_shift_months(end,9))
                 except (KeyError,ValueError,TypeError):continue
@@ -72,7 +73,7 @@ def _fiscal_calendar(gaap, today):
             for obs in (gaap.get(tag) or {}).get('units', {}).get('USD', []):
                 try:
                     start=date.fromisoformat(obs['start']); end=date.fromisoformat(obs['end'])
-                    if (obs.get('form') in ('10-Q',) and
+                    if (obs.get('form') in INTERIM and
                         obs.get('fp')=='Q3' and 70 <= (end-start).days+1 <= 110):
                         ends.append(_shift_months(end,3))
                 except (KeyError,ValueError,TypeError):continue
@@ -85,7 +86,7 @@ def _fiscal_calendar(gaap, today):
                 try:
                     end=date.fromisoformat(obs['end'])
                     filed=date.fromisoformat(obs['filed'])
-                    if (obs.get('form') in ('10-K',) and
+                    if (obs.get('form') in ANNUAL and
                             obs.get('fp')=='FY' and filed<=today and end<=today):
                         ends.append(end)
                 except (KeyError, ValueError, TypeError):
@@ -163,8 +164,8 @@ def _add_verified_eps_components(rows, gaap, today, cutoff, annual_anchor):
             actual = _actual_period(end, annual_anchor) if annual_anchor else None
             if not actual: continue
             fy, quarter = actual
-            annual = key[3] == '10-K' and quarter == 4 and 350 <= (end-start).days+1 <= 381
-            quarterly = key[3] == '10-Q' and quarter in (1, 2, 3) and 70 <= (end-start).days+1 <= 110
+            annual = key[3] in ANNUAL and quarter == 4 and 350 <= (end-start).days+1 <= 381
+            quarterly = key[3] in INTERIM and quarter in (1, 2, 3) and 70 <= (end-start).days+1 <= 110
             if not (annual or quarterly): continue
             row = rows.get(('annual' if annual else 'quarterly', end.isoformat()))
             if not row or metric in row['metrics']: continue
@@ -212,10 +213,10 @@ def normalize(payload,years=5,today=None):
                     actual=_actual_period(end,annual_anchor) if annual_anchor else None
                     if not actual:continue
                     fy,quarter=actual
-                    fp='FY' if quarter==4 and form.startswith('10-K') else f'Q{quarter}'
+                    fp='FY' if quarter==4 and form.removesuffix('/A') in ANNUAL else f'Q{quarter}'
                     if fp not in ('FY','Q1','Q2','Q3','Q4'):continue
-                    is_annual=form.startswith('10-K') and quarter==4
-                    is_quarter=form.startswith('10-Q') and quarter in (1,2,3)
+                    is_annual=form.removesuffix('/A') in ANNUAL and quarter==4
+                    is_quarter=form.removesuffix('/A') in INTERIM and quarter in (1,2,3)
                     # SEC 10-K annual and 10-Q quarterly. A Q4 standalone value
                     # must be explicitly derived and validated; do not fabricate it.
                     if not (is_annual or is_quarter):continue
@@ -387,7 +388,7 @@ def diagnose_annual(payload, years=5, today=None):
         for unit,items in ((gaap.get(tag) or {}).get('units') or {}).items():
             if unit not in ('USD','USD/shares','shares'):continue
             for item in items:
-                if item.get('form') not in ('10-K',):continue
+                if item.get('form') not in ANNUAL:continue
                 counts['annual_form_observations']+=1
                 try:
                     end=date.fromisoformat(item['end']); filed=date.fromisoformat(item['filed'])

@@ -1,3 +1,4 @@
+from fundamentals.filing_forms import ANNUAL, INTERIM, PERIODIC
 """Historical SEC submission discovery, retaining filing identity and dates."""
 from datetime import date, timedelta
 
@@ -20,7 +21,7 @@ def discover(client, cik, end, today, cache, errors):
         for i,form in enumerate(batch['form']):
             filed=batch['filingDate'][i]; acc=batch['accessionNumber'][i]
             if acc in seen or not end<=filed<=stop: continue
-            if form not in ('8-K','8-K/A','10-K','10-K/A','10-Q','10-Q/A'): continue
+            if form not in PERIODIC+('8-K','8-K/A'): continue
             items=batch.get('items',['']*len(batch['form']))[i] or ''
             if form.startswith('8-K') and items and '2.02' not in items: continue
             seen.add(acc)

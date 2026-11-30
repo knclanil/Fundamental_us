@@ -1,3 +1,4 @@
+from fundamentals.filing_forms import ANNUAL, INTERIM, PERIODIC
 """SEC preflight and explicitly approved historical registrant continuity."""
 import json
 from copy import deepcopy
@@ -13,11 +14,14 @@ def verify(client,ticker,expected,registry,today):
     if matches!={expected}:
         raise ValueError(f'{ticker}: registry CIKs {sorted(matches)} differ from configured {expected:010d}; review successor')
     s=submissions(client,expected)
-    if int(s['cik'])!=expected or ticker not in s.get('tickers',[]) or not s.get('name'):
+    if int(s['cik'])!=expected or not s.get('name'):
         raise ValueError(f'{ticker}: SEC submissions identity mismatch')
     f=s['filings']['recent']
-    periodic=[dict(form=form,filing_date=f['filingDate'][i],accession=f['accessionNumber'][i],period_end=f['reportDate'][i]) for i,form in enumerate(f['form']) if form in ('10-K','10-Q','10-K/A','10-Q/A') and f['filingDate'][i]<=str(today)]
-    if not periodic: raise ValueError(f'{ticker}: no recent periodic filing')
+    periodic=[dict(form=form,filing_date=f['filingDate'][i],accession=f['accessionNumber'][i],period_end=f['reportDate'][i]) for i,form in enumerate(f['form']) if form in PERIODIC and f['filingDate'][i]<=str(today)]
+    if not periodic:
+        from .fdic_adapter import missing_report
+        missing_report(ticker)
+        raise ValueError(f'{ticker}: no recent periodic filing')
     transitions=[dict(form=form,filing_date=f['filingDate'][i],accession=f['accessionNumber'][i]) for i,form in enumerate(f['form']) if form in ('8-K12B','8-K12G3','S-4','S-4/A','10-12B') and f['filingDate'][i]<=str(today)]
     result=dict(ticker=ticker,active_cik=f'{expected:010d}',legal_entity_name=s['name'],exchanges=s.get('exchanges',[]),verified_as_of=str(today),status='VERIFIED_ACTIVE',latest_periodic_filing=max(periodic,key=lambda r:r['filing_date']),transition_candidates=transitions,historical_ciks=[])
     t=TRANSITIONS.get(ticker)

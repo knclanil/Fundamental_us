@@ -7,6 +7,7 @@ from .storage_v52 import KEYS,migrate
 from .universe import UNIVERSE,combine
 from .model import financial_rows,price_rows
 from .identity import verify,merged_facts
+from .price_recovery import acquire_prices, DeferredPriceError
 from fundamentals.sec_client import SecClient
 
 RUN_BUDGET = 4*1024**3
@@ -82,6 +83,7 @@ def main():
         for n in TABLES:store.client.get_table(store.dataset+'.v52_'+n)
         state=store.ref('etl_v521_universe')
         store.q(f'CREATE TABLE IF NOT EXISTS {state} (ticker STRING,cik INT64,market_cap FLOAT64,status STRING,attempts INT64,error STRING)')
+        store.q(f'ALTER TABLE {state} ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMP')
         client=SecClient(os.environ['SEC_USER_AGENT']); registry=client.tickers()
         listed=candidates(client.get_json('https://www.sec.gov/files/company_tickers_exchange.json'))
         from .etf_universe import load_holdings, select_members, publish_members
@@ -93,7 +95,9 @@ def main():
         report['selected']=len(selected)
         report['ranking_remaining']=0
         report['target_shortfall']=max(0,3000-len(selected))
-        pending=sorted((r for r in selected if r.status!='ACQUIRED'),key=lambda r:(r.attempts,r.ticker))
+        deferred={r[0] for r in store.q(f'SELECT ticker FROM {state} WHERE next_retry_at>CURRENT_TIMESTAMP()')[0]}
+        pending=sorted((r for r in selected if r.status!='ACQUIRED' and r.ticker not in deferred),key=lambda r:(r.attempts,r.ticker))
+        report['deferred']=sorted(deferred)
         report['acquired_before_batch']=sum(r.status=='ACQUIRED' for r in selected)
         report['acquired_after_batch']=report['acquired_before_batch']
         report['batches']=[]
@@ -111,9 +115,15 @@ def main():
                     UNIVERSE.setdefault(r.ticker,(r.cik,'general'))
                     d=financial_rows(payload,today,expanded=True,cik=r.cik,ticker=r.ticker,company_id=cid,accession_ciks=acc if identity['historical_ciks'] else None)
                     d['dm_company']=[dict(company_id=cid,name=payload['entityName'])]; d['dm_instrument']=[dict(instrument_id=cid,company_id=cid,ticker=r.ticker,currency='USD')]
-                    frame=yf.Ticker(r.ticker.replace('.','-')).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
-                    d['ft_daily_price'],d['ft_corporate_action']=price_rows(frame,start,today,cik=cid)
-                    if not d['ft_financials'] or not d['ft_daily_price']:raise ValueError('Empty financials or prices')
+                    if not d['ft_financials']:raise ValueError('Empty financials')
+                    try:
+                        d['ft_daily_price'],d['ft_corporate_action']=acquire_prices(yf.Ticker(r.ticker.replace('.','-')),start,today,cid)
+                    except DeferredPriceError as exc:
+                        d['ft_daily_price']=[]; d['ft_corporate_action']=[]
+                        data.append(d)
+                        statuses.append(dict(ticker=r.ticker,status='PRICE_DEFERRED',market_cap=None,error=str(exc)[:1000]))
+                        report['companies'][r.ticker]='FINANCIALS_STAGED_PRICE_DEFERRED'
+                        continue
                     data.append(d); statuses.append(dict(ticker=r.ticker,status='ACQUIRED',market_cap=None,error=None));report['companies'][r.ticker]='STAGED'
                 except Exception as exc:statuses.append(dict(ticker=r.ticker,status='ACQUIRE_ERROR',market_cap=None,error=f'{type(exc).__name__}: {exc}'[:1000]));report['companies'][r.ticker]=f'{type(exc).__name__}: {exc}'[:1000]
             if data:
@@ -144,7 +154,7 @@ def apply_status(store,rows):
     table=store.bq.Table(name,schema=schema);table.expires=datetime.now(timezone.utc)+timedelta(hours=2);store.client.create_table(table)
     try:
         store.client.load_table_from_json(rows,name,job_config=store.bq.LoadJobConfig(schema=schema)).result()
-        store.q(f'MERGE {store.ref("etl_v521_universe")} T USING `{name}` S ON T.ticker=S.ticker WHEN MATCHED THEN UPDATE SET status=S.status,market_cap=COALESCE(S.market_cap,T.market_cap),attempts=T.attempts+1,error=S.error')
+        store.q(f'MERGE {store.ref("etl_v521_universe")} T USING `{name}` S ON T.ticker=S.ticker WHEN MATCHED THEN UPDATE SET status=S.status,market_cap=COALESCE(S.market_cap,T.market_cap),attempts=T.attempts+1,error=S.error,next_retry_at=IF(S.status=\'ACQUIRED\',NULL,TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 HOUR))')
     finally:store.client.delete_table(name,not_found_ok=True)
 
 if __name__=='__main__':main()
