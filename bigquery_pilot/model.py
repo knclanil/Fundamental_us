@@ -11,8 +11,9 @@ def key(*parts):
 
 DIAGNOSTICS = {"is_balance_sheet_reconciled", "scale_error", "reconciliation_residual", "liabilities_derivation_candidate"}
 
-def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=False, cik=CIK, ticker=TICKER, eps_loader=None):
+def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=False, cik=CIK, ticker=TICKER, eps_loader=None, accession_ciks=None, company_id=None):
     if int(payload['cik']) != cik: raise ValueError('Unexpected CIK')
+    cik = cik if company_id is None else company_id
     from .industry import EXTENSIONS
     extra={n:v for group in EXTENSIONS.values() for n,v in group.items()}
     instant_metrics=INSTANT|EXTRA_INSTANT|{n for n,v in extra.items() if v[1]=="balance_sheet"}
@@ -46,6 +47,9 @@ def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=Fal
             if src and src.get('method')=='fiscal_year_end_snapshot':
                 src=src.get('annual')
             if src:
+                if accession_ciks:
+                    from .identity import annotate
+                    src=annotate(src,accession_ciks)
                 sid=key(fid,src); sources[sid]=dict(source_ref_id=sid,fact_id=fid,provenance=json.dumps(src,sort_keys=True,default=str))
     return dict(dm_metric=list(metrics.values()),dm_period=list(periods.values()),ft_financials=list(facts.values()),ft_period_fact=list(links.values()),ft_source_reference=list(sources.values()))
 

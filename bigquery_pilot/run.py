@@ -97,21 +97,32 @@ def main():
         from .earnings import EarningsRecovery
         import pandas as pd
         client=SecClient(os.environ['SEC_USER_AGENT'])
-        mapping={r['ticker']:int(r['cik_str']) for r in client.tickers()}
+        from .identity import verify, merged_facts
+        registry=client.tickers()
+        report["cik_verification"]={}
         batches=[]; recovery=[]; report['companies']={}; report['normalizer_diagnostics']=[]
         report['missing_by_period']=[]; report['q4_missing']=[]
         for ticker,(cik,industry) in UNIVERSE.items():
             info=report['companies'][ticker]={'industry':industry,'cik':cik}
             try:
-                if mapping.get(ticker)!=cik: raise ValueError('SEC identity mismatch')
-                payload=client.company_facts(cik)
-                loader=EarningsRecovery(client,cik,today)
-                data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True,cik=cik,ticker=ticker,eps_loader=loader.get)
-                info['earnings_errors']=loader.errors
-                data['dm_company']=[dict(company_id=cik,name=payload['entityName'])]
-                data['dm_instrument']=[dict(instrument_id=cik,company_id=cik,ticker=ticker,currency='USD')]
+                identity=verify(client,ticker,cik,registry,today)
+                report['cik_verification'][ticker]=identity
+                payload,accessions=merged_facts(client,identity)
+                company_id=int(identity['historical_ciks'][0]) if identity['historical_ciks'] else cik
+                info['company_id']=company_id
+                identity['company_id']=company_id
+                loaders=[EarningsRecovery(client,int(c),today) for c in [identity['active_cik']]+identity['historical_ciks']]
+                def eps_loader(end,metric):
+                    for loader in loaders:
+                        found=loader.get(end,metric)
+                        if found: return dict(found,filing_cik=f'{loader.cik:010d}')
+                    return None
+                data=financial_rows(payload,today,report['normalizer_diagnostics'],recovery,expanded=True,cik=cik,ticker=ticker,eps_loader=eps_loader,accession_ciks=accessions if identity['historical_ciks'] else None,company_id=company_id)
+                info['earnings_errors']=[e for loader in loaders for e in loader.errors]
+                data['dm_company']=[dict(company_id=company_id,name=payload['entityName'])]
+                data['dm_instrument']=[dict(instrument_id=company_id,company_id=company_id,ticker=ticker,currency='USD')]
                 frame=yf.Ticker(ticker).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
-                data['ft_daily_price'],data['ft_corporate_action']=price_rows(frame,start,today-timedelta(days=1),cik=cik)
+                data['ft_daily_price'],data['ft_corporate_action']=price_rows(frame,start,today-timedelta(days=1),cik=company_id)
                 coverage=Counter(p['period_type'] for p in data['dm_period'])
                 info.update(coverage=dict(coverage),price_rows=len(data['ft_daily_price']))
                 if coverage['annual']!=5 or coverage['quarterly']!=20 or info['price_rows']<480:
@@ -128,6 +139,7 @@ def main():
                         report['q4_missing'].extend(dict(ticker=ticker,period_end=p['period_end'],metric=m) for m in ('eps_basic','eps_diluted','liabilities_noncurrent','liabilities_and_stockholders_equity') if m not in present and applicable(industry,m))
                 batches.append(data); info['status']='STAGED'
             except Exception as exc:
+                report['cik_verification'].setdefault(ticker,{'status':'VERIFICATION_FAILED','error':str(exc) if isinstance(exc,ValueError) else type(exc).__name__})
                 info.update(status='FAILED',error_type=type(exc).__name__,error=str(exc) if isinstance(exc,ValueError) else type(exc).__name__)
         pd.DataFrame(recovery).to_csv(evidence/'recovered_metrics.csv',index=False)
         report['q4_recovery']=recovery
@@ -149,5 +161,6 @@ def main():
         if isinstance(exc,ValueError): report['validation_error']=str(exc)
         raise
     finally:
+        (evidence/'cik_verification.json').write_text(json.dumps(report.get('cik_verification',{}),indent=2,default=str))
         (evidence/'report.json').write_text(json.dumps(report,indent=2,default=str)); print(json.dumps(report,indent=2,default=str))
 if __name__=='__main__':main()
