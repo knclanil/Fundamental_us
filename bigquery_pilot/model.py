@@ -28,6 +28,9 @@ def financial_rows(payload, today, diagnostics=None, recovery=None, expanded=Fal
         from .universe import UNIVERSE
         result=recover(normalized,yahoo_stock,ticker,UNIVERSE[ticker][1],today)
         if yahoo_report is not None: yahoo_report.append(result)
+    if expanded:
+        from .q4_engine import recover_q4
+        recover_q4(payload,normalized,today,ticker)
     for r in normalized:
         p=key(cik,r['period_type'],r['period_end'])
         periods[p]=dict(period_id=p,company_id=cik,period_type=r['period_type'],period_end=r['period_end'],fiscal_year=r['fiscal_year'],fiscal_period=r['fiscal_period'])

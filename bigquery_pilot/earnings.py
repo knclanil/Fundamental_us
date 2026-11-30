@@ -6,6 +6,7 @@ import time
 from decimal import Decimal,InvalidOperation
 from bs4 import BeautifulSoup
 from .html_eps import parse_html_eps
+from .disclosure import parse_disclosure
 
 class EarningsRecovery:
     def __init__(self,client,cik,today):
@@ -25,10 +26,10 @@ class EarningsRecovery:
         f=self.filings; found={}; stop=date.fromisoformat(end)+timedelta(days=100)
         for i,form in enumerate(f['form']):
             filed=f['filingDate'][i]
-            if form not in ('8-K','8-K/A','10-K','10-K/A') or not end<=filed<=min(str(stop),str(self.today)): continue
+            if form not in ('8-K','8-K/A','10-K','10-K/A','10-Q','10-Q/A') or not end<=filed<=min(str(stop),str(self.today)): continue
             if form.startswith('8-K') and '2.02' not in f.get('items',['']*len(f['form']))[i]: continue
             acc=f['accessionNumber'][i]; base=f'https://www.sec.gov/Archives/edgar/data/{self.cik}/{acc.replace("-", "")}/'
-            docs=[f['primaryDocument'][i]] if form.startswith('10-K') else []
+            docs=[f['primaryDocument'][i]] if form.startswith(('10-K','10-Q')) else []
             if form.startswith('8-K'):
                 index=self.html(base+acc+'-index.htm')
                 for row in index.find_all('tr'):
@@ -39,9 +40,10 @@ class EarningsRecovery:
             for doc in docs:
                 soup=self.html(base+doc)
                 tagged=parse_eps(soup,end)
+                disclosure=parse_disclosure(soup,end)
                 untagged=parse_html_eps(soup,end) if form.startswith("8-K") else {}
-                for metric,value in {**untagged,**tagged}.items():
-                    found.setdefault(metric,[]).append(dict(value=value,source="SEC_INLINE_XBRL" if metric in tagged else "SEC_EARNINGS_HTML",acquisition_method="REPORTED" if metric in tagged else "RECOVERED_HTML",accession_number=acc,filing_date=filed,url=base+doc,period_end=end))
+                for metric,value in {**untagged,**disclosure,**tagged}.items():
+                    found.setdefault(metric,[]).append(dict(value=value,source="SEC_INLINE_XBRL" if metric in tagged else "SEC_EPS_TEXT_BLOCK" if metric in disclosure else "SEC_EARNINGS_HTML",acquisition_method="REPORTED" if metric in tagged else "RECOVERED_HTML",accession_number=acc,filing_date=filed,url=base+doc,period_end=end))
         return {m:max(rows,key=lambda r:r['filing_date']) for m,rows in found.items() if len({r['value'] for r in rows})==1}
 
 def parse_eps(soup,end):
