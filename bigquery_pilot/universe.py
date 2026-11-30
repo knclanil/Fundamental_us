@@ -1,6 +1,6 @@
 """Fixed, deliberately diverse pilot; verify identities against SEC before use."""
 UNIVERSE = {'AAPL': (320193,'technology'), 'JPM': (19617,'banking'),
-            'XOM': (34088,'energy'), 'WMT': (104169,'retail'),
+            'XOM': (2115436,'energy'), 'WMT': (104169,'retail'),
             'AMT': (1053507,'reit')}
 
 def combine(batches, tables):
