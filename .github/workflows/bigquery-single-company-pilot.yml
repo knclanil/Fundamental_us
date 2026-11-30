@@ -1,4 +1,4 @@
-name: BigQuery - Five Company Pilot
+name: BigQuery - US 3000 Expansion
 on:
   push:
     branches: [main]
@@ -9,13 +9,15 @@ on:
       - "v4_mongodb/collector.py"
       - "v4_mongodb/tests/**"
       - "requirements-bigquery-pilot.txt"
+  schedule:
+    - cron: '17 */4 * * *'
   workflow_dispatch:
     inputs:
       mode:
         description: Run pilot or non-destructive storage benchmark
         type: choice
-        options: [pilot, storage]
-        default: storage
+        options: [expansion, pilot, storage]
+        default: expansion
 permissions:
   contents: read
   id-token: write
@@ -50,7 +52,9 @@ jobs:
       - run: python -m bigquery_pilot.run
         if: ${{ inputs.mode == 'pilot' }}
       - run: python -m bigquery_pilot.storage_v52
-        if: ${{ inputs.mode != 'pilot' }}
+        if: ${{ inputs.mode == 'storage' }}
+      - run: python -m bigquery_pilot.expansion
+        if: ${{ inputs.mode != 'pilot' && inputs.mode != 'storage' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

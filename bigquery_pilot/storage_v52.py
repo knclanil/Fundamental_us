@@ -18,6 +18,8 @@ def migrate(store):
     report={'status':'RUNNING','tables':{},'authoritative':'original','query_bytes_billed':0}
     path=Path('pilot-evidence/storage_v52.json'); path.parent.mkdir(exist_ok=True)
     try:
+        if any(t.table_id=='etl_v521_universe' for t in store.client.list_tables(store.dataset)):
+            raise RuntimeError('Expansion initialized: refusing to overwrite shadow tables')
         original=sum(store.client.get_table(store.dataset+'.'+n).num_bytes for n in TABLES)
         # Conservative preflight: do not start if a second copy exceeds 5 GiB.
         existing=sum(t.num_bytes or 0 for t in (store.client.get_table(x.reference) for x in store.client.list_tables(store.dataset)) if t.table_type=='TABLE')
