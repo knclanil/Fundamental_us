@@ -53,6 +53,9 @@ def candidates(payload):
         if ticker not in result:result[ticker]=cik
     return result
 
+def count_result(result):
+    return int(result[0][0][0])
+
 def main():
     import yfinance as yf
     store=ExpansionStore(); evidence=Path('pilot-evidence'); evidence.mkdir(exist_ok=True)
@@ -78,7 +81,7 @@ def main():
                 ranked.append(dict(ticker=r.ticker,status='RANKED' if eligible else 'EXCLUDED',market_cap=cap if eligible else None,error=None))
             except Exception as exc:ranked.append(dict(ticker=r.ticker,status='RANK_ERROR',market_cap=None,error=type(exc).__name__))
         if ranked:apply_status(store,ranked)
-        remaining=store.q(f"SELECT COUNT(*) n FROM {state} WHERE status='PENDING_RANK' OR (status='RANK_ERROR' AND attempts<3)")[0][0]
+        remaining=count_result(store.q(f"SELECT COUNT(*) n FROM {state} WHERE status='PENDING_RANK' OR (status='RANK_ERROR' AND attempts<3)"))
         report['ranking_remaining']=remaining
         if remaining:report['status']='RANKING';return
         selected=store.q(f"SELECT ticker,cik,status,attempts FROM {state} WHERE status IN ('RANKED','ACQUIRED','ACQUIRE_ERROR') QUALIFY ROW_NUMBER() OVER(PARTITION BY cik ORDER BY market_cap DESC,ticker)=1 ORDER BY market_cap DESC,ticker LIMIT 3000")[0]
