@@ -9,14 +9,25 @@ from .model import financial_rows,price_rows
 from .identity import verify,merged_facts
 from fundamentals.sec_client import SecClient
 
+class QueryBudgetReached(RuntimeError):
+    pass
+
 class ExpansionStore(Store):
     def q(self,sql):
         # Reserve a conservative maximum before every query, including failed jobs.
-        cap=512*1024**2
-        if self.bytes+cap>2*1024**3: raise RuntimeError('Run query budget reached')
+        cap=min(512*1024**2,2*1024**3-self.bytes)
+        if cap<10*1024**2: raise QueryBudgetReached("Run query budget reached")
         job=self.client.query(sql,job_config=self.bq.QueryJobConfig(maximum_bytes_billed=cap))
         self.bytes+=cap
-        rows=list(job.result()); self.bytes-=cap-(job.total_bytes_billed or 0)
+        try:
+            rows=list(job.result())
+        except Exception as exc:
+            # Keep reservation if billing is unknown; never hide unrelated errors.
+            if job.total_bytes_billed is not None:self.bytes-=cap-job.total_bytes_billed
+            if cap<512*1024**2 and ("bytes billed" in str(exc).lower() or "bytes limit" in str(exc).lower()):
+                raise QueryBudgetReached(str(exc)) from exc
+            raise
+        self.bytes-=cap-(job.total_bytes_billed or 0)
         return rows,job.num_dml_affected_rows
     def ref(self,n):
         return super().ref('v52_'+n if n in TABLES or n.startswith('vw_') else n)
@@ -99,7 +110,7 @@ def main():
                     d['ft_daily_price'],d['ft_corporate_action']=price_rows(frame,start,today,cik=cid)
                     if not d['ft_financials'] or not d['ft_daily_price']:raise ValueError('Empty financials or prices')
                     data.append(d); statuses.append(dict(ticker=r.ticker,status='ACQUIRED',market_cap=None,error=None));report['companies'][r.ticker]='STAGED'
-                except Exception as exc:statuses.append(dict(ticker=r.ticker,status='ACQUIRE_ERROR',market_cap=None,error=type(exc).__name__));report['companies'][r.ticker]=type(exc).__name__
+                except Exception as exc:statuses.append(dict(ticker=r.ticker,status='ACQUIRE_ERROR',market_cap=None,error=f'{type(exc).__name__}: {exc}'[:1000]));report['companies'][r.ticker]=f'{type(exc).__name__}: {exc}'[:1000]
             if data:
                 combined=combine(data,TABLES)
                 for n in TABLES:store.merge_binary(n,combined[n])
@@ -112,6 +123,9 @@ def main():
             (evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
         report['status']='BACKFILL_COMPLETE' if report['acquired_after_batch']==len(selected) else 'BACKFILL'
         if store.bytes< int(1.5*1024**3):store.views()
+        report['storage_bytes_after']=store.storage_guard()
+    except QueryBudgetReached as exc:
+        report.update(status='BACKFILL',stop_reason='QUERY_BUDGET',budget_detail=str(exc),partial_batch_replay=True)
         report['storage_bytes_after']=store.storage_guard()
     except Exception as exc:report.update(status='FAILED',error=str(exc));raise
     finally:

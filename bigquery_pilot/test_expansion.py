@@ -34,3 +34,23 @@ def test_etf_snapshot_and_dedup():
     members,unmatched=select_members(sample,{'ABC.A':1,'ABC.B':1})
     assert len(members)==1 and members[0]['ticker']=='ABC.B'
     assert members[0]['share_classes']==['ABC.A','ABC.B'] and unmatched==['UNKNOWN']
+
+
+def test_remaining_budget_and_graceful_signal():
+    from .expansion import ExpansionStore, QueryBudgetReached
+    from types import SimpleNamespace
+    import pytest
+    mib=1024**2
+    store=ExpansionStore.__new__(ExpansionStore)
+    store.bytes=1700*mib
+    caps=[]
+    def query(sql,job_config):
+        caps.append(job_config.maximum_bytes_billed)
+        return SimpleNamespace(result=lambda: [],total_bytes_billed=100*mib,num_dml_affected_rows=0)
+    store.bq=SimpleNamespace(QueryJobConfig=lambda **kw:SimpleNamespace(**kw))
+    store.client=SimpleNamespace(query=query)
+    store.q('SELECT 1')
+    assert caps==[348*mib] and store.bytes==1800*mib
+    store.bytes=2040*mib
+    with pytest.raises(QueryBudgetReached):store.q('SELECT 1')
+    assert len(caps)==1
