@@ -1,6 +1,6 @@
 import hashlib, json, math
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from fundamentals.normalize import normalize, INSTANT, UNITS
 
 CIK=320193
@@ -8,7 +8,9 @@ TICKER='AAPL'
 def key(*parts):
     return hashlib.sha256(json.dumps(parts,sort_keys=True,default=str,separators=(',',':')).encode()).hexdigest()
 
-def financial_rows(payload, today):
+DIAGNOSTICS = {"is_balance_sheet_reconciled", "scale_error", "reconciliation_residual", "liabilities_derivation_candidate"}
+
+def financial_rows(payload, today, diagnostics=None):
     if int(payload['cik']) != CIK: raise ValueError('Unexpected CIK')
     facts={}; periods={}; links={}; metrics={}; sources={}
     normalized=normalize(payload,years=5,today=today)
@@ -16,10 +18,18 @@ def financial_rows(payload, today):
         p=key(CIK,r['period_type'],r['period_end'])
         periods[p]=dict(period_id=p,company_id=CIK,period_type=r['period_type'],period_end=r['period_end'],fiscal_year=r['fiscal_year'],fiscal_period=r['fiscal_period'])
         for m,v in r['metrics'].items():
-            if v is None: continue
-            d=Decimal(str(v))
-            if not d.is_finite(): raise ValueError('Nonfinite financial value')
-            if m=='free_cash_flow': continue # view derives it
+            if m in DIAGNOSTICS:
+                if diagnostics is not None:
+                    diagnostics.append(dict(period_id=p, period_end=r['period_end'], period_type=r['period_type'], metric=m, value=v))
+                continue
+            if v is None or m=='free_cash_flow': continue
+            context=f'{m} ({r["period_type"]} {r["period_end"]})'
+            if isinstance(v,bool): raise ValueError(f'Unexpected boolean financial value: {context}')
+            try:
+                d=Decimal(str(v))
+            except (InvalidOperation, ValueError, TypeError) as exc:
+                raise ValueError(f'Invalid financial value: {context}; type={type(v).__name__}') from exc
+            if not d.is_finite(): raise ValueError(f'Nonfinite financial value: {context}')
             mid=key(m); metrics[mid]=dict(metric_id=mid,name=m,unit=UNITS.get(m,'USD'),instant=m in INSTANT)
             # Instant observations shared across annual and quarterly periods.
             fid=key(CIK,mid,r['period_end'],'instant' if m in INSTANT else r['period_type'],str(d.normalize()))

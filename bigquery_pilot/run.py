@@ -81,7 +81,8 @@ def main():
                 db=mongo[os.getenv('MONGODB_DATABASE','maketdata')]; report['mongo_counts']={n:db[n].count_documents({'cik':{'$in':[CIK,str(CIK),f'{CIK:010d}']}},maxTimeMS=10000) for n in ('financial_annual','financial_quarterly')}
         except Exception as exc:report['mongo_audit_error']=type(exc).__name__
         payload=SecClient(os.environ['SEC_USER_AGENT']).company_facts(CIK)
-        data=financial_rows(payload,today); data['dm_company']=[dict(company_id=CIK,name=payload['entityName'])]; data['dm_instrument']=[dict(instrument_id=CIK,company_id=CIK,ticker=TICKER,currency='USD')]
+        report['normalizer_diagnostics']=[]
+        data=financial_rows(payload,today,report['normalizer_diagnostics']); data['dm_company']=[dict(company_id=CIK,name=payload['entityName'])]; data['dm_instrument']=[dict(instrument_id=CIK,company_id=CIK,ticker=TICKER,currency='USD')]
         frame=yf.Ticker(TICKER).history(start=str(start),end=str(today),auto_adjust=False,actions=True,raise_errors=True)
         data['ft_daily_price'],data['ft_corporate_action']=price_rows(frame,start,today-timedelta(days=1))
         coverage=Counter(p['period_type'] for p in data['dm_period']); report['coverage']=dict(coverage); report['price_rows']=len(data['ft_daily_price'])
@@ -96,7 +97,9 @@ def main():
         report['query_bytes_billed']=store.bytes
         report['status']='PASS_TECHNICAL_PILOT'
     except Exception as exc:
-        report['status']='FAILED'; report['error_type']=type(exc).__name__; raise
+        report['status']='FAILED'; report['error_type']=type(exc).__name__;
+        if isinstance(exc,ValueError): report['validation_error']=str(exc)
+        raise
     finally:
         (evidence/'report.json').write_text(json.dumps(report,indent=2,default=str)); print(json.dumps(report,indent=2,default=str))
 if __name__=='__main__':main()

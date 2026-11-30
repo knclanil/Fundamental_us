@@ -1,0 +1,1 @@
+Pilot hotfix: legacy normalizer emits boolean reconciliation flags alongside numeric metrics. Separate known diagnostics into evidence, not financial facts. Unexpected invalid financial values fail with metric and period context. Existing automatic push trigger retained. No live cloud validation performed. Existing MongoDB workflows unchanged.

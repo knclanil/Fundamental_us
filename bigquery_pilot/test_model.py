@@ -16,3 +16,21 @@ class PilotTests(unittest.TestCase):
         with self.assertRaises(ValueError):price_rows(f,date(2025,1,1),date(2025,1,3))
     def test_wrong_cik(self):
         with self.assertRaises(ValueError):financial_rows({'cik':1},date.today())
+    def test_normalizer_diagnostics_not_financial_facts(self):
+        from fundamentals.balance_sheet import enrich_balance_sheet
+        metrics={'assets':100,'liabilities':70,'equity':30}
+        enrich_balance_sheet(metrics)
+        self.assertIs(metrics['is_balance_sheet_reconciled'],True)
+        metrics.update(scale_error=False,liabilities_derivation_candidate=70)
+        row=dict(period_type='annual',period_end='2025-09-27',fiscal_year=2025,fiscal_period='FY',metrics=metrics)
+        diagnostics=[]
+        with patch('bigquery_pilot.model.normalize',return_value=[row]):
+            data=financial_rows({'cik':320193},date(2026,11,30),diagnostics)
+        self.assertEqual({m['name'] for m in data['dm_metric']},{'assets','liabilities','equity'})
+        self.assertEqual(len(diagnostics),4)
+    def test_invalid_financial_values_fail_with_context(self):
+        for value in (True,'bad','NaN','Infinity',{}):
+            row=dict(period_type='annual',period_end='2025-09-27',fiscal_year=2025,fiscal_period='FY',metrics={'revenue':value})
+            with patch('bigquery_pilot.model.normalize',return_value=[row]):
+                with self.assertRaisesRegex(ValueError,'revenue.*2025-09-27'):
+                    financial_rows({'cik':320193},date(2026,11,30))
