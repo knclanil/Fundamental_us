@@ -64,18 +64,31 @@ class Warehouse:
         from google.api_core.exceptions import NotFound
         self.bq=bq; self.notfound=NotFound
         self.client=bq.Client(project=os.environ['GCP_PROJECT_ID'],location=os.environ['BIGQUERY_LOCATION'])
-        self.dataset=self.client.project+'.'+os.getenv('INDIA_BIGQUERY_DATASET','fundamental_ind')
-        if self.dataset==self.client.project+'.'+os.environ['BIGQUERY_DATASET']: raise RuntimeError('India dataset must differ from US')
+        self.dataset=self.client.project+'.'+os.environ['BIGQUERY_DATASET']
+        if os.getenv('INDIA_BIGQUERY_DATASET') not in (None, '', os.environ['BIGQUERY_DATASET']):
+            raise RuntimeError('Remove obsolete INDIA_BIGQUERY_DATASET override')
         ds=self.client.get_dataset(self.dataset)
         if ds.location.lower()!=os.environ['BIGQUERY_LOCATION'].lower() or ds.default_table_expiration_ms or ds.default_partition_expiration_ms: raise RuntimeError('Invalid India dataset configuration')
-        self.pointer=self.dataset+'.migration_manifest'
+        self.pointer=self.dataset+'.ind_migration_manifest'
+
+    def owned(self,target,name=None):
+        prefix=self.dataset+'.ind_g_'
+        if not isinstance(target,str) or not target.startswith(prefix): return False
+        match=re.fullmatch(r'[0-9a-f]{16}_([A-Za-z_][A-Za-z0-9_]*)',target[len(prefix):])
+        return bool(match and (name is None or match.group(1)==name))
+
+    def check_state(self,state):
+        if state.get('namespace')!='ind_v101': raise RuntimeError('Invalid India manifest namespace')
+        for name,entry in state['tables'].items():
+            if not self.owned(entry['target'],name): raise RuntimeError('Foreign table in India manifest')
+        if any(not self.owned(t) for t in state.get('retired',[])): raise RuntimeError('Foreign retired table in India manifest')
 
     def manifest(self):
         try: table=self.client.get_table(self.pointer)
         except self.notfound: return None
         rows=list(self.client.list_rows(table))
         if len(rows)!=1: raise RuntimeError('Invalid manifest')
-        return json.loads(rows[0]['payload'])
+        state=json.loads(rows[0]['payload']); self.check_state(state); return state
 
     def schema(self,cols):
         types={'INTEGER':'INT64','TEXT':'STRING','BLOB':'BYTES','REAL':'FLOAT64'}
@@ -83,14 +96,15 @@ class Warehouse:
 
     def guard(self):
         total=0
-        for ds in (self.dataset,self.client.project+'.'+os.environ['BIGQUERY_DATASET']):
+        for ds in (self.dataset,):
             for t in self.client.list_tables(ds):
                 if t.table_type=='TABLE': total+=self.client.get_table(t.reference).num_bytes or 0
         if total>=int(4.5*1024**3): raise RuntimeError('Combined storage guard')
 
     def publish(self,db,previous=None,next_phase=0):
+        if previous is not None: self.check_state(previous)
         validate(db); self.guard(); generation=uuid.uuid4().hex[:16]
-        state={'generation':generation,'next_phase':next_phase,'objects':inventory(db),'tables':{},'retired':[]}
+        state={'namespace':'ind_v101','generation':generation,'next_phase':next_phase,'objects':inventory(db),'tables':{},'retired':[]}
         created=[]
         try:
             for typ,name,ddl in state['objects']:
@@ -100,7 +114,7 @@ class Warehouse:
                 old=(previous or {}).get('tables',{}).get(name)
                 if old and old['stats']==stats and old['columns']==names:
                     state['tables'][name]=old; continue
-                target=self.dataset+'.g_'+generation+'_'+name
+                target=self.dataset+'.ind_g_'+generation+'_'+name
                 schema=self.schema(cols); self.client.create_table(self.bq.Table(target,schema=schema)); created.append(target)
                 with tempfile.TemporaryFile(mode='w+b') as f:
                     for row in db.execute('SELECT * FROM '+ident(name)):
@@ -125,11 +139,12 @@ class Warehouse:
             # JSON roundtrip converts tuples to lists.
             if self.manifest()!=json.loads(json.dumps(state)): raise RuntimeError('Manifest verification failed')
         for target in (previous or {}).get('retired',[]):
-            if target not in active and target not in state['retired'] and target.startswith(self.dataset+'.g_'):
+            if target not in active and target not in state['retired'] and self.owned(target):
                 self.client.delete_table(target,not_found_ok=True)
         return state
 
     def restore(self,db,state):
+        self.check_state(state)
         for typ,name,ddl in state['objects']:
             if typ=='table': db.execute(ddl)
         for name,entry in state['tables'].items():

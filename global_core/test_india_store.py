@@ -26,3 +26,25 @@ def test_foreign_key_failure():
 
 def test_unsafe_identifier():
     with pytest.raises(ValueError): ident('a;DROP TABLE a')
+
+from .india_store import Warehouse
+from types import SimpleNamespace
+
+def test_shared_namespace_rejects_us_and_foreign_targets():
+    w=Warehouse.__new__(Warehouse); w.dataset='p.fundamental_us'
+    good=w.dataset+'.ind_g_0123456789abcdef_dm_company'
+    assert w.owned(good,'dm_company')
+    for bad in ['p.fundamental_us.v52_dm_company','p.fundamental_us.g_0123456789abcdef_dm_company','p.other.ind_g_0123456789abcdef_dm_company',good+';']:
+        assert not w.owned(bad)
+        with pytest.raises(RuntimeError): w.check_state({'namespace':'ind_v101','tables':{},'retired':[bad]})
+    with pytest.raises(RuntimeError): w.check_state({'namespace':'ind_v101','tables':{'ft_financials':{'target':good}}})
+    w.check_state({'namespace':'ind_v101','tables':{'dm_company':{'target':good}}})
+
+def test_shared_storage_counted_once():
+    w=Warehouse.__new__(Warehouse); w.dataset='p.fundamental_us'; calls=[]
+    def tables(ds):
+        calls.append(ds); return [SimpleNamespace(table_type='TABLE',reference='us'),SimpleNamespace(table_type='TABLE',reference='ind')]
+    w.client=SimpleNamespace(list_tables=tables,get_table=lambda ref: SimpleNamespace(num_bytes=2*1024**3))
+    w.guard(); assert calls==[w.dataset]
+    w.client.get_table=lambda ref: SimpleNamespace(num_bytes=3*1024**3)
+    with pytest.raises(RuntimeError,match='storage guard'): w.guard()

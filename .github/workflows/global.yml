@@ -26,7 +26,6 @@ jobs:
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-      INDIA_BIGQUERY_DATASET: fundamental_ind
       MODE: ${{ inputs.mode || 'global' }}
     steps:
       - uses: actions/checkout@v4
