@@ -9,7 +9,13 @@ def test_view_dependencies_and_shadow_names():
     TABLES.update(SCHEMA)
     try:
         views=dict(definitions(store))
-        assert len(views)==10
+        assert set(views) == {
+            'market_rotation_daily', 'market_rotation_current',
+            'market_rotation_weekly', 'market_holdings_current',
+            'market_holdings_changes', 'market_holdings_overlap',
+            'market_holdings_matched', 'market_weighted_fundamentals',
+            'market_breadth',
+        }
         assert '`p.d.v52_ft_financials`' in views['market_weighted_fundamentals']
         assert '`p.d.ft_asset_daily_price`' in views['market_rotation_daily']
         assert 'covered_weight_pct' in views['market_weighted_fundamentals']

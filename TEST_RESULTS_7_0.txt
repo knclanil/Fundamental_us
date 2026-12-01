@@ -1,18 +1,2 @@
-F......................................................                  [100%]
-=================================== FAILURES ===================================
-___________________ test_view_dependencies_and_shadow_names ____________________
-
-    def test_view_dependencies_and_shadow_names():
-        store=ExpansionStore.__new__(ExpansionStore);store.dataset='p.d'
-        TABLES.update(SCHEMA)
-        try:
-            views=dict(definitions(store))
->           assert len(views)==10
-E           assert 9 == 10
-E            +  where 9 = len({'market_breadth': 'WITH prices AS (SELECT instrument_id,trading_date,adjusted_close,AVG(adjusted_close) OVER w ma200,...i ON REPLACE(UPPER(h.ticker),'.','-')=i.ticker AND UPPER(h.asset_class)='EQUITY' AND h.location='United States' ", ...})
-
-bigquery_pilot/test_analytics_v70.py:12: AssertionError
-=========================== short test summary info ============================
-FAILED bigquery_pilot/test_analytics_v70.py::test_view_dependencies_and_shadow_names - assert 9 == 10
- +  where 9 = len({'market_breadth': 'WITH prices AS (SELECT instrument_id,trading_date,adjusted_close,AVG(adjusted_close) OVER w ma200,...i ON REPLACE(UPPER(h.ticker),'.','-')=i.ticker AND UPPER(h.asset_class)='EQUITY' AND h.location='United States' ", ...})
-1 failed, 54 passed in 0.30s
+.......................................................                  [100%]
+55 passed in 0.35s
