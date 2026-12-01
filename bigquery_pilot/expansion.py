@@ -36,7 +36,8 @@ class ExpansionStore(Store):
             self.jobs.append(dict(job_id=getattr(job,"job_id",None),bytes_billed=job.total_bytes_billed,operation=sql.split()[0],target=sql.split()[1] if sql.startswith("MERGE ") else None))
         return rows,job.num_dml_affected_rows
     def ref(self,n):
-        return super().ref('v52_'+n if n in TABLES or n.startswith('vw_') else n)
+        from .market_v60 import SCHEMA
+        return super().ref('v52_'+n if (n in TABLES and n not in SCHEMA) or n.startswith('vw_') else n)
     def merge_binary(self,n,rows):
         if not rows:return 0
         keys,spec,part,_=TABLES[n]; cols=[x.split(':')[0] for x in spec.split(',')]
@@ -73,9 +74,9 @@ def candidates(payload):
 def count_result(result):
     return int(result[0][0][0])
 
-def main():
+def main(store=None):
     import yfinance as yf
-    store=ExpansionStore(); evidence=Path('pilot-evidence'); evidence.mkdir(exist_ok=True)
+    store=store or ExpansionStore(); evidence=Path('pilot-evidence'); evidence.mkdir(exist_ok=True)
     report={'status':'RUNNING','companies':{},'target':3000,'run_budget_bytes':RUN_BUDGET,'soft_budget_bytes':SOFT_BUDGET}
     try:
         report['storage_bytes']=store.storage_guard()

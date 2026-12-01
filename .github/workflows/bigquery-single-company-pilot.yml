@@ -11,7 +11,7 @@ on:
       - "v4_mongodb/tests/**"
       - "requirements-bigquery-pilot.txt"
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '17 0,6,12,18 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
       BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET }}
@@ -54,7 +54,7 @@ jobs:
         if: ${{ inputs.mode == 'pilot' }}
       - run: python -m bigquery_pilot.storage_v52
         if: ${{ inputs.mode == 'storage' }}
-      - run: python -m bigquery_pilot.expansion
+      - run: python -m bigquery_pilot.full_sweep
         if: ${{ inputs.mode != 'pilot' && inputs.mode != 'storage' }}
       - uses: actions/upload-artifact@v4
         if: always()
