@@ -1,0 +1,129 @@
+name: Automated Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automated-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: Python tests (3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src
+
+    steps:
+      # Step 1: Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Step 2: Set up Python
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-largecap.txt
+            v4_mongodb/requirements.txt
+
+      # Step 3: Upgrade pip
+      - name: Upgrade pip
+        run: |
+          python -m pip install --upgrade pip
+
+      # Step 4: Install project dependencies
+      - name: Install project dependencies
+        run: |
+          python -m pip install \
+            -r requirements.txt \
+            -r requirements-largecap.txt \
+            -r v4_mongodb/requirements.txt
+
+      # Step 5: Install testing dependencies
+      - name: Install testing dependencies
+        run: |
+          python -m pip install \
+            pytest \
+            pytest-cov \
+            pandas \
+            duckdb
+
+      # Step 6: Resolve rate limiter dependencies
+      - name: Resolve rate limiter dependencies
+        run: |
+          python -m pip install \
+            --upgrade \
+            "pyrate-limiter>=4,<5"
+
+      # Step 7: Check dependency consistency
+      - name: Check dependency consistency
+        run: |
+          python -m pip check
+
+          python -m pip show \
+            sec-edgar-api \
+            edgartools \
+            httpxthrottlecache \
+            pyrate-limiter
+
+      # Step 8: Verify core imports
+      - name: Verify core imports
+        run: |
+          python -c "import pandas; print('pandas OK')"
+          python -c "import duckdb; print('duckdb OK')"
+          python -c "import pymongo; print('pymongo OK')"
+
+      # Step 9: Diagnose SEC EDGAR API import
+      # Diagnostic only: this does not hide a pytest failure.
+      - name: Diagnose SEC EDGAR API compatibility
+        continue-on-error: true
+        run: |
+          python -c "from sec_edgar_api import EdgarClient; print('SEC EDGAR API OK')"
+
+      # Step 10: Compile Python source
+      - name: Compile Python source
+        run: |
+          python -m compileall -q \
+            fundamentals \
+            tests \
+            v4_mongodb
+
+      # Step 11: Run automated tests
+      - name: Run all automated tests
+        shell: bash
+        run: |
+          mkdir -p test-artifacts
+
+          set -o pipefail
+
+          python -m pytest \
+            -q \
+            tests \
+            v4_mongodb/tests \
+            --junitxml=test-artifacts/pytest-results.xml \
+            2>&1 | tee test-artifacts/pytest-output.txt
+
+      # Step 12: Upload test results
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: automated-test-results-${{ github.run_number }}
+          path: test-artifacts/
+          if-no-files-found: warn
+          retention-days: 30

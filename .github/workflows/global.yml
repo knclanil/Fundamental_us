@@ -1,0 +1,55 @@
+name: Fundamental Global - Migration and Acquisition
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [migrate, verify, india, global]
+        default: verify
+  schedule:
+    - cron: '17 0,6,12,18 * * *'
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: fundamental-global-writer
+  cancel-in-progress: false
+jobs:
+  global:
+    if: github.event_name == 'workflow_dispatch' || vars.GLOBAL_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET }}
+      BIGQUERY_LOCATION: ${{ secrets.BIGQUERY_LOCATION }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      INDIA_BIGQUERY_DATASET: fundamental_ind
+      MODE: ${{ inputs.mode || 'global' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-bigquery-pilot.txt -r india/requirements.txt
+      - run: pip install mcx-data
+        continue-on-error: true
+      - run: pip install git+https://github.com/rongardF/tvdatafeed.git
+        continue-on-error: true
+      - run: python -m pytest -q global_core bigquery_pilot v4_mongodb/tests/test_collector.py
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+      - run: python -m global_core.run "$MODE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: global-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            global-evidence/
+            pilot-evidence/
+            india/reports/
