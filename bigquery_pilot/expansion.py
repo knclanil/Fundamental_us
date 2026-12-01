@@ -9,6 +9,7 @@ from .model import financial_rows,price_rows
 from .identity import verify,merged_facts
 from .price_recovery import acquire_prices, DeferredPriceError
 from fundamentals.sec_client import SecClient
+from .maintenance_v71 import fingerprint
 
 RUN_BUDGET = 4*1024**3
 SOFT_BUDGET = 2*1024**3
@@ -86,6 +87,8 @@ def main(store=None):
         store.q(f'CREATE TABLE IF NOT EXISTS {state} (ticker STRING,cik INT64,market_cap FLOAT64,status STRING,attempts INT64,error STRING)')
         store.q(f'ALTER TABLE {state} ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMP')
         store.q(f'ALTER TABLE {state} ADD COLUMN IF NOT EXISTS last_refresh_at TIMESTAMP')
+        store.q(f'ALTER TABLE {state} ADD COLUMN IF NOT EXISTS financial_fingerprint STRING')
+        fingerprints={r[0]:r[1] for r in store.q(f'SELECT ticker,financial_fingerprint FROM {state}')[0]}
         client=SecClient(os.environ['SEC_USER_AGENT']); registry=client.tickers()
         listed=candidates(client.get_json('https://www.sec.gov/files/company_tickers_exchange.json'))
         from .etf_universe import load_holdings, select_members, publish_members
@@ -118,9 +121,11 @@ def main(store=None):
                     identity=verify(client,r.ticker,r.cik,registry,today); payload,acc=merged_facts(client,identity)
                     cid=int(identity['historical_ciks'][0]) if identity['historical_ciks'] else r.cik
                     UNIVERSE.setdefault(r.ticker,(r.cik,'general'))
-                    d=financial_rows(payload,today,expanded=True,cik=r.cik,ticker=r.ticker,company_id=cid,accession_ciks=acc if identity['historical_ciks'] else None)
+                    digest=fingerprint(payload,acc)
+                    unchanged=r.status=='ACQUIRED' and fingerprints.get(r.ticker)==digest
+                    d={n:[] for n in TABLES} if unchanged else financial_rows(payload,today,expanded=True,cik=r.cik,ticker=r.ticker,company_id=cid,accession_ciks=acc if identity['historical_ciks'] else None)
                     d['dm_company']=[dict(company_id=cid,name=payload['entityName'])]; d['dm_instrument']=[dict(instrument_id=cid,company_id=cid,ticker=r.ticker,currency='USD')]
-                    if not d['ft_financials']:raise ValueError('Empty financials')
+                    if not unchanged and not d['ft_financials']:raise ValueError('Empty financials')
                     try:
                         d['ft_daily_price'],d['ft_corporate_action']=acquire_prices(yf.Ticker(r.ticker.replace('.','-')),start,today,cid)
                     except DeferredPriceError as exc:
@@ -129,7 +134,7 @@ def main(store=None):
                         statuses.append(dict(ticker=r.ticker,status='PRICE_DEFERRED',market_cap=None,error=str(exc)[:1000]))
                         report['companies'][r.ticker]='FINANCIALS_STAGED_PRICE_DEFERRED'
                         continue
-                    data.append(d); statuses.append(dict(ticker=r.ticker,status='ACQUIRED',market_cap=None,error=None));report['companies'][r.ticker]='STAGED'
+                    data.append(d); statuses.append(dict(ticker=r.ticker,status='ACQUIRED',market_cap=None,error=None,financial_fingerprint=digest));report['companies'][r.ticker]='UNCHANGED_FINANCIALS' if unchanged else 'STAGED'
                 except Exception as exc:statuses.append(dict(ticker=r.ticker,status='ACQUIRE_ERROR',market_cap=None,error=f'{type(exc).__name__}: {exc}'[:1000]));report['companies'][r.ticker]=f'{type(exc).__name__}: {exc}'[:1000]
             if data:
                 combined=combine(data,TABLES)
@@ -158,11 +163,11 @@ def apply_status(store,rows):
     import uuid
     from datetime import datetime,timezone
     name=store.dataset+'._status_'+uuid.uuid4().hex
-    schema=[store.bq.SchemaField(k,t) for k,t in [('ticker','STRING'),('status','STRING'),('market_cap','FLOAT'),('error','STRING')]]
+    schema=[store.bq.SchemaField(k,t) for k,t in [('ticker','STRING'),('status','STRING'),('market_cap','FLOAT'),('error','STRING'),('financial_fingerprint','STRING')]]
     table=store.bq.Table(name,schema=schema);table.expires=datetime.now(timezone.utc)+timedelta(hours=2);store.client.create_table(table)
     try:
         store.client.load_table_from_json(rows,name,job_config=store.bq.LoadJobConfig(schema=schema)).result()
-        store.q(f'MERGE {store.ref("etl_v521_universe")} T USING `{name}` S ON T.ticker=S.ticker WHEN MATCHED THEN UPDATE SET status=IF(S.status=\'REFRESH_ERROR\',T.status,S.status),last_refresh_at=IF(S.status=\'ACQUIRED\',CURRENT_TIMESTAMP(),T.last_refresh_at),market_cap=COALESCE(S.market_cap,T.market_cap),attempts=T.attempts+1,error=S.error,next_retry_at=IF(S.status=\'ACQUIRED\',NULL,TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 HOUR))')
+        store.q(f'MERGE {store.ref("etl_v521_universe")} T USING `{name}` S ON T.ticker=S.ticker WHEN MATCHED THEN UPDATE SET status=IF(S.status=\'REFRESH_ERROR\',T.status,S.status),last_refresh_at=IF(S.status=\'ACQUIRED\',CURRENT_TIMESTAMP(),T.last_refresh_at),financial_fingerprint=COALESCE(S.financial_fingerprint,T.financial_fingerprint),market_cap=COALESCE(S.market_cap,T.market_cap),attempts=T.attempts+1,error=S.error,next_retry_at=IF(S.status=\'ACQUIRED\',NULL,TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 HOUR))')
     finally:store.client.delete_table(name,not_found_ok=True)
 
 if __name__=='__main__':main()

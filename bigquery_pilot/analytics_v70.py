@@ -39,6 +39,7 @@ def run_analytics(store):
     from .market_v60 import SCHEMA
     from .run import TABLES
     report={'status':'RUNNING','views':[],'audit':{}}
+    from .maintenance_v71 import audit_checkpoint, audit_order, checked_now
     TABLES.update(SCHEMA)
     try:
         for name,sql in definitions(store):
@@ -49,10 +50,21 @@ def run_analytics(store):
         report.pop('active_view',None)
         report['price_coverage']=[dict(ticker=x[0],rows=x[1],first=str(x[2]),last=str(x[3]),invalid=x[4]) for x in store.q(f"SELECT ticker,COUNT(*),MIN(trading_date),MAX(trading_date),COUNTIF(adjusted_close IS NULL OR adjusted_close<=0 OR low>LEAST(open,close) OR high<GREATEST(open,close) OR volume<0) FROM {store.ref('ft_asset_daily_price')} GROUP BY ticker")[0]]
         # Audit each key independently; no expensive provenance scan by default.
-        for name,(keys,*_) in TABLES.items():
-            rows=store.q(f'SELECT COUNT(*),COUNT(*)-COUNT(DISTINCT TO_JSON_STRING(STRUCT({keys}))) FROM {store.ref(name)}')[0]
-            report['audit'][name]={'rows':rows[0][0],'duplicate_keys':rows[0][1]}
-        report['status']='ISSUES_FOUND' if any(x['duplicate_keys'] for x in report['audit'].values()) else 'KEY_AUDIT_COMPLETE'
+        report['rotation_sample']=[dict(x.items()) for x in store.q(f"SELECT ticker,category,trading_date,rs,rm,quadrant,rank_in_category FROM {store.ref('market_rotation_current')} ORDER BY category,ticker")[0]]
+        previous, save = audit_checkpoint(store)
+        report['prior_audit'] = previous.copy()
+        for name in audit_order(TABLES, previous):
+            keys = TABLES[name][0]
+            try:
+                rows=store.q(f'SELECT COUNT(*),COUNT(*)-COUNT(DISTINCT TO_JSON_STRING(STRUCT({keys}))) FROM {store.ref(name)}')[0]
+            except QueryBudgetReached as exc:
+                report.setdefault('deferred_tables', {})[name]=str(exc)
+                if store.bytes>=getattr(store,'run_budget',4*1024**3)-10*1024**2: break
+                continue
+            report['audit'][name]=checked_now(rows[0][0],rows[0][1])
+            previous[name]=report['audit'][name]
+            save(previous)
+        report['status']='ISSUES_FOUND' if any(x['duplicate_keys'] for x in report['audit'].values()) else ('RESUME_REQUIRED' if len(report['audit'])!=len(TABLES) else 'KEY_AUDIT_COMPLETE')
     except QueryBudgetReached as exc:report.update(status='RESUME_REQUIRED',error=str(exc))
     except Exception as exc:report.update(status='FAILED',error=str(exc));raise
     finally:
