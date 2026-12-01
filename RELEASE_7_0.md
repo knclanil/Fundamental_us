@@ -7,3 +7,6 @@ Views market_rotation_daily/current/weekly: SPY benchmark, aligned trading obser
 
 ## 7.0.1 test hotfix
 The regression test now checks the exact nine intended view names rather than an incorrect count of ten. All 55 workflow tests passed locally. No production SQL or acquisition logic changed; live BigQuery validation remains pending.
+
+## 7.0.2
+Qualify input company_id in holdings identity HAVING to avoid BigQuery resolving the aggregate alias as a nested aggregation. Log active view before DDL and retain it in failure evidence. Local workflow tests: 56 passed. Live BigQuery validation pending.

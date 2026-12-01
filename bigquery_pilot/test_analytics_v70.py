@@ -28,3 +28,11 @@ def test_phase_budget():
     import pytest
     s=ExpansionStore.__new__(ExpansionStore);s.bytes=1020*1024**2;s.run_budget=1024**3
     with pytest.raises(QueryBudgetReached):s.q('SELECT 1')
+
+
+def test_identity_aggregate_uses_input_column():
+    store=ExpansionStore.__new__(ExpansionStore);store.dataset='p.d'
+    sql=dict(definitions(store))['market_holdings_matched']
+    assert 'ANY_VALUE(i.company_id) company_id' in sql
+    assert 'HAVING COUNT(DISTINCT i.company_id)=1' in sql
+    assert 'HAVING COUNT(DISTINCT company_id)' not in sql
