@@ -19,7 +19,7 @@ class QueryBudgetReached(RuntimeError):
 class ExpansionStore(Store):
     def q(self,sql):
         # Reserve a conservative maximum before every query, including failed jobs.
-        cap=RUN_BUDGET-self.bytes
+        cap=getattr(self,"run_budget",RUN_BUDGET)-self.bytes
         if cap<10*1024**2: raise QueryBudgetReached("Run query budget reached")
         job=self.client.query(sql,job_config=self.bq.QueryJobConfig(maximum_bytes_billed=cap))
         self.bytes+=cap
@@ -85,6 +85,7 @@ def main(store=None):
         state=store.ref('etl_v521_universe')
         store.q(f'CREATE TABLE IF NOT EXISTS {state} (ticker STRING,cik INT64,market_cap FLOAT64,status STRING,attempts INT64,error STRING)')
         store.q(f'ALTER TABLE {state} ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMP')
+        store.q(f'ALTER TABLE {state} ADD COLUMN IF NOT EXISTS last_refresh_at TIMESTAMP')
         client=SecClient(os.environ['SEC_USER_AGENT']); registry=client.tickers()
         listed=candidates(client.get_json('https://www.sec.gov/files/company_tickers_exchange.json'))
         from .etf_universe import load_holdings, select_members, publish_members
@@ -98,6 +99,9 @@ def main(store=None):
         report['target_shortfall']=max(0,3000-len(selected))
         deferred={r[0] for r in store.q(f'SELECT ticker FROM {state} WHERE next_retry_at>CURRENT_TIMESTAMP()')[0]}
         pending=sorted((r for r in selected if r.status!='ACQUIRED' and r.ticker not in deferred),key=lambda r:(r.attempts,r.ticker))
+        due={r[0] for r in store.q(f"SELECT ticker FROM {state} WHERE status='ACQUIRED' AND (last_refresh_at IS NULL OR last_refresh_at<TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY))")[0]}
+        pending += sorted((r for r in selected if r.ticker in due and r.ticker not in deferred),key=lambda r:r.ticker)
+        report['refresh_due']=len(due)
         report['deferred']=sorted(deferred)
         report['acquired_before_batch']=sum(r.status=='ACQUIRED' for r in selected)
         report['acquired_after_batch']=report['acquired_before_batch']
@@ -105,7 +109,7 @@ def main(store=None):
         today=date.today(); start=today-timedelta(days=731)
         deadline=time.monotonic()+90*60
         for offset in range(0,len(pending),100):
-            if time.monotonic()>=deadline or store.bytes>=SOFT_BUDGET:break
+            if time.monotonic()>=deadline or store.bytes>=getattr(store,'financial_soft_budget',SOFT_BUDGET):break
             store.storage_guard()
             batch=pending[offset:offset+100]; data=[]; statuses=[]
             for r in batch:
@@ -131,10 +135,13 @@ def main(store=None):
                 combined=combine(data,TABLES)
                 for n in TABLES:store.merge_binary(n,combined[n])
     
+            refresh={r.ticker for r in batch if r.status=='ACQUIRED'}
+            for row in statuses:
+                if row['ticker'] in refresh and row['status']!='ACQUIRED':row['status']='REFRESH_ERROR'
             if statuses:apply_status(store,statuses)
-            acquired=sum(r['status']=='ACQUIRED' for r in statuses)
+            acquired=sum(r['status']=='ACQUIRED' and r['ticker'] not in refresh for r in statuses)
             report['acquired_after_batch']+=acquired
-            report['batches'].append(dict(attempted=len(statuses),acquired=acquired,query_bytes_billed=store.bytes))
+            report['batches'].append(dict(attempted=len(statuses),acquired=acquired,refreshed=sum(r['status']=='ACQUIRED' and r['ticker'] in refresh for r in statuses),refresh_errors=sum(r['status']=='REFRESH_ERROR' for r in statuses),query_bytes_billed=store.bytes))
             report['status']='BACKFILL'
             (evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
         report['status']='BACKFILL_COMPLETE' if report['acquired_after_batch']==len(selected) else 'BACKFILL'
@@ -155,7 +162,7 @@ def apply_status(store,rows):
     table=store.bq.Table(name,schema=schema);table.expires=datetime.now(timezone.utc)+timedelta(hours=2);store.client.create_table(table)
     try:
         store.client.load_table_from_json(rows,name,job_config=store.bq.LoadJobConfig(schema=schema)).result()
-        store.q(f'MERGE {store.ref("etl_v521_universe")} T USING `{name}` S ON T.ticker=S.ticker WHEN MATCHED THEN UPDATE SET status=S.status,market_cap=COALESCE(S.market_cap,T.market_cap),attempts=T.attempts+1,error=S.error,next_retry_at=IF(S.status=\'ACQUIRED\',NULL,TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 HOUR))')
+        store.q(f'MERGE {store.ref("etl_v521_universe")} T USING `{name}` S ON T.ticker=S.ticker WHEN MATCHED THEN UPDATE SET status=IF(S.status=\'REFRESH_ERROR\',T.status,S.status),last_refresh_at=IF(S.status=\'ACQUIRED\',CURRENT_TIMESTAMP(),T.last_refresh_at),market_cap=COALESCE(S.market_cap,T.market_cap),attempts=T.attempts+1,error=S.error,next_retry_at=IF(S.status=\'ACQUIRED\',NULL,TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 HOUR))')
     finally:store.client.delete_table(name,not_found_ok=True)
 
 if __name__=='__main__':main()

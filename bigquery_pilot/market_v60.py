@@ -73,8 +73,9 @@ def run_market(store,minutes=45):
         state=store.ref('etl_market_state')
         done={(r[0],r[1]) for r in store.q(f"SELECT kind,item FROM {state} WHERE last_success=DATE '{ds}' AND status='OK'")[0]}
         Store.merge(store,'dm_market_asset',[dict(ticker=t,category=c,benchmark='SPY') for c,ts in [('asset',ASSETS),('sector_proxy',SECTORS),('factor_proxy',FACTORS)] for t in ts])
+        staged={n:[] for n in SCHEMA}
         def checkpoint(kind,item,error=None):
-            Store.merge(store,'etl_market_state',[dict(kind=kind,item=item,last_success=ds if error is None else None,status='OK' if error is None else 'ERROR',error=error)])
+            staged['etl_market_state'].append(dict(kind=kind,item=item,last_success=ds if error is None else None,status='OK' if error is None else 'ERROR',error=error))
         for ticker in dict.fromkeys(ASSETS+SECTORS+FACTORS):
             if time.monotonic()>=deadline:break
             if ('price',ticker) in done:report['prices'][ticker]='CURRENT';continue
@@ -88,7 +89,7 @@ def run_market(store,minutes=45):
                 for r in rows:r.pop('instrument_id');r['ticker']=ticker
             except Exception as e:
                 report['prices'][ticker]=str(e);checkpoint('price',ticker,str(e)[:1000]);continue
-            Store.merge(store,'ft_asset_daily_price',rows);checkpoint('price',ticker);report['prices'][ticker]=len(rows)
+            staged['ft_asset_daily_price'].extend(rows);checkpoint('price',ticker);report['prices'][ticker]=len(rows)
         existing={(r[0],str(r[1]),r[2]) for r in store.q(f'SELECT portfolio_id,as_of,checksum FROM {store.ref("ft_etf_holdings_snapshot")}')[0]}
         with requests.Session() as session:
             for pid,category in PORTFOLIOS.items():
@@ -100,9 +101,12 @@ def run_market(store,minutes=45):
                     report['holdings'][pid]=str(e);checkpoint('holdings',pid,str(e)[:1000]);continue
                 if (pid,meta['as_of'],meta['checksum']) in existing:
                     checkpoint('holdings',pid);report['holdings'][pid]='UNCHANGED';continue
-                Store.merge(store,'dm_etf',[dict(portfolio_id=pid,category=category,fund_name=name)])
-                Store.merge(store,'ft_etf_holdings',rows)
-                Store.merge(store,'ft_etf_holdings_snapshot',[meta]);checkpoint('holdings',pid);report['holdings'][pid]=len(rows)
+                staged['dm_etf'].append(dict(portfolio_id=pid,category=category,fund_name=name))
+                staged['ft_etf_holdings'].extend(rows)
+                staged['ft_etf_holdings_snapshot'].append(meta);checkpoint('holdings',pid);report['holdings'][pid]=len(rows)
+        for n in ('ft_asset_daily_price','dm_etf','ft_etf_holdings','ft_etf_holdings_snapshot','etl_market_state'):
+            store.storage_guard()
+            Store.merge(store,n,staged[n])
         report['status']='SWEEP_FINISHED' if len(report['prices'])==len(set(ASSETS+SECTORS+FACTORS)) and len(report['holdings'])==len(PORTFOLIOS) else 'RESUME_REQUIRED'
     except QueryBudgetReached as e:report.update(status='RESUME_REQUIRED',stop_reason=str(e))
     except Exception as e:report.update(status='FAILED',error=str(e));raise
