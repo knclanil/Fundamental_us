@@ -18,7 +18,7 @@ def run():
         (evidence/'global_v11_summary.json').write_text(json.dumps({'status':'DEFERRED_USAGE_UNAVAILABLE','usage':usage}))
         return
     limit=min(5*gib,max(0,700*gib-usage['observed_bytes']),max(0,23*gib-usage['today_bytes']))
-    report={'release':'2.1.1','status':'RUNNING','query_limit':limit,'usage':usage}
+    report={'release':'3.0','status':'RUNNING','query_limit':limit,'usage':usage}
     try:
         if limit<256*1024**2:
             report['status']='DEFERRED_BUDGET';return
@@ -29,7 +29,11 @@ def run():
         run_market(store,global_scope=True)
         store.run_budget=min(limit,store.bytes+128*1024**2)
         publish_views(store)
-        store.run_budget=min(limit,store.bytes+256*1024**2)
+        store.run_budget=min(limit,store.bytes+384*1024**2)
+        from rotation.v30 import acquire
+        try: acquire(store)
+        except Exception as exc: report["supplemental_acquisition_error"]=str(exc)
+        store.run_budget=min(limit,store.bytes+512*1024**2)
         from rotation.pipeline import run as run_rotation
         try:
             report["rotation_rows"]=run_rotation(store)

@@ -17,6 +17,10 @@ def run(store):
     registry += [('India',str(r.category).lower(),r.ticker,r.label) for r in ind[['ticker','label','category']].drop_duplicates().itertuples() if str(r.category).upper() in ('SECTOR','FACTOR','BENCHMARK') and r.ticker!='NIFTY_500']
     from .india_assets import load,candidates,eligibility,horizon_status
     assets=candidates(load(store),ind)
+    from .v30 import ETF,enrich,supplemental
+    extra=us[us.ticker.isin(ETF)].copy()
+    extra["label"]=extra.ticker;extra["asset_class"]=extra.ticker.map(ETF);extra["currency"]="INR";extra["price_type"]="ETF";extra["index_category"]="";extra["adjusted"]=extra.price;extra["source"]="YAHOO"
+    assets=pd.concat([assets,extra],ignore_index=True)
     metadata={}; exclusions=[]
     for t,z in assets.groupby('ticker'):
         row=z.iloc[0];status,basis=eligibility(row)
@@ -39,9 +43,11 @@ def run(store):
         x['scope']=scope;x['category']=cat;x['ticker']=t;x['label']=label;x['benchmark']=BENCHMARKS[scope];x['return_basis']=basis;x['asset_class']=asset_class;x['trend_strength']=x.price/x.ma200-1
         x.index.name='date';output.append(x.reset_index())
     if not output:raise RuntimeError('No aligned rotation data')
-    result=score(pd.concat(output,ignore_index=True)); result['date']=result.date.dt.strftime('%Y-%m-%d')
+    result=enrich(score(pd.concat(output,ignore_index=True))); result['date']=result.date.dt.strftime('%Y-%m-%d')
     path=Path('pilot-evidence');path.mkdir(exist_ok=True)
     # Atomic single-file publication; frontend never scans raw financial tables.
     tmp=path/'rotation_v20.tmp';result.to_csv(tmp,index=False,compression='gzip');os.replace(tmp,path/'rotation_v20.csv.gz')
     (path/'rotation_coverage_v20.json').write_text(json.dumps(coverage,indent=2))
+    try: supplemental(store,result,us,pd.concat([assets,ind[ind.ticker.eq("NIFTY_500")]],ignore_index=True))
+    except Exception as exc: (path/"v30_error.json").write_text(json.dumps({"error":str(exc)}))
     return len(result)

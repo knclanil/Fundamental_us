@@ -27,12 +27,18 @@ def build(source, destination):
         write(base+'/weekly.parquet',weekly)
         for year,z in a.groupby(a.date.dt.year):write(f'{base}/daily-{year}.parquet',z)
     write('overview.parquet',pd.concat(summaries,ignore_index=True))
+    extras=[]
+    for p in sorted(source.parent.glob('v30_*.csv.gz')):
+        name=p.name.removeprefix('v30_').removesuffix('.csv.gz')
+        write('intelligence/'+name+'.parquet',pd.read_csv(p));extras.append(name)
     if sum(v['bytes'] for v in files.values())>100*1024**2:raise ValueError('Snapshot exceeds 100 MiB')
     manifest={'schema':1,'generation':hashlib.sha256(d.to_csv(index=False).encode()).hexdigest(),'published_at':pd.Timestamp.now(tz='UTC').isoformat(),'groups':groups,'files':files}
     coverage=source.parent/'rotation_coverage_v20.json'
     if coverage.exists():
         manifest['coverage']=json.loads(coverage.read_text())
         manifest['generation']=hashlib.sha256((manifest['generation']+json.dumps(manifest['coverage'],sort_keys=True)).encode()).hexdigest()
+    manifest['intelligence']=extras
+    manifest['generation']=hashlib.sha256(json.dumps(files,sort_keys=True).encode()+manifest['generation'].encode()).hexdigest()
     (destination/'manifest.json').write_text(json.dumps(manifest,indent=2))
     return manifest
 

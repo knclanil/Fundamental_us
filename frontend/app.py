@@ -21,7 +21,20 @@ except RuntimeError as exc:
     st.stop()
 if r.warning:st.warning(r.warning)
 st.caption('Published '+m['published_at']+' | '+m['generation'][:12])
-page=st.sidebar.radio('Page',['Market overview','Country rotation','Asset rotation','Sector rotation','Factor rotation','Data health'])
+page=st.sidebar.radio('Page',['Market overview','Country rotation','Asset rotation','Sector rotation','Factor rotation','Institutional flows','Volatility','Intermarket','Market regime','Rotation lifecycle','Historical validation','ETF holdings','Weighted fundamentals','Market breadth','Data health'])
+extras={'Institutional flows':'flows','Volatility':'volatility','Intermarket':'intermarket','Market regime':'regime','Historical validation':'validation','ETF holdings':'holdings','Weighted fundamentals':'weighted','Market breadth':'breadth'}
+if page in extras:
+    name=extras[page]
+    if name not in m.get('intelligence',[]):st.warning('No published observations for this module.');st.stop()
+    z=r.read(ref,m,'intelligence/'+name+'.parquet')
+    for col in ('scope','ticker','category','pair','portfolio_id','horizon'):
+        if col in z and z[col].nunique()>1:
+            choice=st.selectbox(col,['All']+sorted(z[col].dropna().unique().tolist()));z=z if choice=='All' else z[z[col]==choice]
+    st.dataframe(z,hide_index=True)
+    if name=='validation':st.caption('Retrospective transition events; configured universe, overlapping observations, not point-in-time backtest.')
+    st.stop()
+if page=='Rotation lifecycle':
+    z=r.read(ref,m,'overview.parquet');st.dataframe(z[[c for c in ['scope','category','ticker','date','lifecycle','score'] if c in z]],hide_index=True);st.stop()
 if page=='Data health':
     st.dataframe(m['groups']);st.dataframe(m.get('coverage',[]));st.json({'process_rss_MiB':psutil.Process().memory_info().rss/1024**2,'cached_MiB':r.size/1024**2,'cache_hits':r.hits,'cache_misses':r.misses});st.stop()
 if page=='Market overview':
