@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 from data import Reader
 from terminal_data import BENCH,mock,published
 from terminal_charts import style,metrics,graph,rotation,correlation,GREEN,RED
-from relationship import network, rotation_metrics, enrich_memberships, visible_network, COLORS, TIERS, HORIZONS
+from knowledge_graph_render import network, rotation_metrics, enrich_memberships, visible_network, COLORS, TIERS, HORIZONS
 from wiki import render_wiki, help_topic
 from hybrid import WINDOWS, exposure_ranking, breadth, capture, drawdown, latest_regime
 
@@ -113,7 +113,7 @@ if page in ('Overview','Relationships'):
     _,active,total=visible_network(nodes,edges,selected,depth,0,limit)
     offset=(st.number_input('Holding page',min_value=1,max_value=max(1,(total+limit-1)//limit),value=1,step=1)-1)*limit
     st.markdown(' · '.join(f'<span style="color:{v}">● {k}</span>' for k,v in COLORS.items()),unsafe_allow_html=True)
-    st.plotly_chart(network(nodes,edges,rot,selected,depth,offset,limit,layers,quadrants,labels),use_container_width=True,on_select=clicked,selection_mode='points',key=chartkey)
+    st.plotly_chart(network(nodes,edges,rot,selected=selected,depth=depth,offset=offset,limit=limit,layers=layers,quadrants=quadrants,labels=labels),use_container_width=True,on_select=clicked,selection_mode='points',key=chartkey)
     st.caption(f'{total:,} holdings in current neighborhood before filters. Memberships combine reported fund holdings and domestic sources. Derived rotation uses current-member backcasts, not historical membership reconstruction. Gray nodes lack comparable prices.')
     a,b=st.columns([2,1])
     with a:
