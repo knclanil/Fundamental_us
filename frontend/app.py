@@ -7,9 +7,11 @@ import plotly.graph_objects as go
 from data import Reader
 from terminal_data import BENCH,mock,published
 from terminal_charts import style,metrics,graph,rotation,correlation,GREEN,RED
+from relationship import network, rotation_metrics, enrich_memberships, visible_network, COLORS, TIERS, HORIZONS
+from wiki import render_wiki, help_topic
 from hybrid import WINDOWS, exposure_ranking, breadth, capture, drawdown, latest_regime
 
-st.set_page_config(page_title='Global Intelligence | 3.1',layout='wide')
+st.set_page_config(page_title='Global Intelligence | 3.2',layout='wide')
 st.markdown('''<style>.block-container{padding-top:1.6rem;max-width:1800px} [data-testid="stMetric"]{background:#161B22;border:1px solid #30363D;border-radius:6px;padding:14px} [data-testid="stSidebar"]{background:#0B0F14} h1,h2,h3{letter-spacing:-.025em} </style>''',unsafe_allow_html=True)
 @st.cache_resource(max_entries=1)
 def demo(scope): return mock(scope)
@@ -24,10 +26,12 @@ def table(d):st.dataframe(d,hide_index=True,use_container_width=True)
 def pct(x):return f'{x:+.2%}' if pd.notna(x) else 'N/A'
 
 st.sidebar.title('◈ Intelligence')
-page=st.sidebar.radio('Workspace',['Overview','Rotation','Relationships','Fundamentals','Macro & Sentiment','Risk & Validation','Data Health'])
+page=st.sidebar.radio('Workspace',['Overview','Rotation','Relationships','Fundamentals','Macro & Sentiment','Risk & Validation','Data Health','Wiki & Methodology'])
 mode=st.sidebar.radio('Data source',['Published','Synthetic demonstration'])
-st.sidebar.caption('Institutional Research Edition · 3.1')
+st.sidebar.caption('Institutional Research Edition · 3.2')
 st.title(page)
+if page=='Wiki & Methodology':
+    render_wiki();st.stop()
 a,b,c=st.columns([2,2,2]);scope=a.selectbox('Universe',list(BENCH),key='scope');window=b.selectbox('Lookback',list(WINDOWS),index=3,key='window');benchmark=c.selectbox('Benchmark',[BENCH[scope]],key='benchmark_'+scope)
 m={};r=None;ref=None
 if mode=='Published':
@@ -48,11 +52,13 @@ def extra(name):
 def load(s):return published(r,ref,m,s) if r else demo(s)
 
 if page=='Data Health':
+    help_topic(page)
     if m:
         st.subheader('Publication and coverage');table(pd.DataFrame(m['groups']));table(pd.DataFrame(m.get('coverage',[])));st.json({'generation':m['generation'],'published_at':m['published_at'],'snapshot_MiB':round(sum(x['bytes'] for x in m['files'].values())/1024**2,2),'cache_MiB':round(r.size/1024**2,2),'cache_hits':r.hits,'cache_misses':r.misses});table(pd.DataFrame([{'file':k,'bytes':v['bytes']} for k,v in m['files'].items()]))
     else:st.info('Demo universe: 3,000 US and 750 India synthetic holdings. No live acquisition status.')
     st.stop()
 if page=='Fundamentals':
+    help_topic(page)
     st.caption('Global financial coverage is restricted to mapped USA and India companies.')
     choice=st.radio('Research',['ETF Holdings','Weighted fundamentals','Company screener','Company research','Industry'],horizontal=True)
     if choice in ['ETF Holdings','Weighted fundamentals']:
@@ -71,26 +77,39 @@ except Exception as e:st.error('Scope data unavailable: '+str(e));st.stop()
 ret,alpha=metrics(p,benchmark,window);ranked=exposure_ranking(nodes,alpha);keys=ranked.index.tolist();daily=p.pct_change(fill_method=None)
 if not keys:st.warning('No eligible exposure returns for this window.')
 chosen=keys[-6:]+[k for k in keys[:4] if k not in keys[-6:]]
-if page=='Overview':
-    regimes=extra('regime');st.subheader('Market pulse');cols=st.columns(3);rows=[]
-    for col,s in zip(cols,BENCH):
-        try:
-            pp,nn,ee,hh,cc,vv=(p,nodes,edges,holdings,caps,volumes) if s==scope else load(s);rr,aa=metrics(pp,BENCH[s],window);col.metric(s+' · '+BENCH[s],pct(rr[BENCH[s]]));col.caption('Regime: '+latest_regime(regimes,s));col.caption('As of '+str(pp[BENCH[s]].last_valid_index())[:10]);
-            for k in nn:
-                if nn[k]=='Asset':rows.append({'market':s,'asset':k,'return':rr[k]*100})
-            del pp,nn,ee,hh,cc,vv
-        except Exception:col.metric(s,'N/A')
-    if rows:
-        d=pd.DataFrame(rows).pivot(index='asset',columns='market',values='return').reindex(columns=list(BENCH));show(style(go.Figure(go.Heatmap(z=d.values,x=d.columns,y=d.index,zmid=0,colorscale='RdYlGn',hoverongaps=False)),'Cross-market asset returns (%) · native basis').update_layout(height=min(950,max(340,len(d)*18))))
+if page in ('Overview','Relationships'):
+    if r:nodes,edges=enrich_memberships(nodes,edges,extra('holdings'),scope)
+    cols=st.columns(4);cols[0].metric('Benchmark return',pct(ret[benchmark]));cols[1].metric('Market regime',latest_regime(extra('regime'),scope));cols[2].metric('Network nodes',f'{len(nodes):,}');cols[3].metric('Relationships',f'{len(edges):,}')
+    st.subheader('Relationship Intelligence')
+    horizon=st.radio('Rotation horizon',list(HORIZONS),index=1,horizontal=True,key='network_horizon')
+    rot=rotation_metrics(p,benchmark,horizon)
+    statekey='node32_'+scope+'_'+mode; chartkey='graph32_'+scope+'_'+mode
+    def clicked():
+        pts=st.session_state.get(chartkey,{}).get('selection',{}).get('points',[])
+        if pts and isinstance(pts[0].get('customdata'),str) and pts[0]['customdata'] in nodes:st.session_state[statekey]=pts[0]['customdata']
+    selected=st.selectbox('Search / focus any node',['Overview']+sorted(nodes),key=statekey);selected=None if selected=='Overview' else selected
     a,b=st.columns(2)
-    with a:st.subheader('Relative leaders');table(ranked.tail(10).sort_values(ascending=False).rename('Excess return').apply(pct).reset_index(names='Instrument'))
-    with b:st.subheader('Relative laggards');table(ranked.head(10).rename('Excess return').apply(pct).reset_index(names='Instrument'))
-    st.caption('Return leaders/laggards are not lifecycle transition signals.')
-    z=extra('volatility');f=extra('flows');cols=st.columns(3)
-    for col,t in zip(cols[:2],['^VIX','^INDIAVIX']):
-        g=z[z.ticker.eq(t)].sort_values('date') if 'ticker' in z else pd.DataFrame();col.metric(t, f'{g.level.iloc[-1]:.2f}' if not g.empty else 'N/A');
-    cols[2].metric('India FII/FPI net',f'{f[f.category.eq("FII/FPI")].sort_values("trading_date").net.iloc[-1]:,.0f} cr' if not f.empty and f.category.eq('FII/FPI').any() else 'N/A')
+    depth=a.slider('Neighborhood depth',1,3,1);limit=b.select_slider('Holdings per page',[20,40,60,80],value=40)
+    layers=st.multiselect('Visible layers',TIERS,default=TIERS);quadrants=st.multiselect('Rotation colors',list(COLORS),default=list(COLORS))
+    _,active,total=visible_network(nodes,edges,selected,depth,0,limit)
+    offset=(st.number_input('Holding page',min_value=1,max_value=max(1,(total+limit-1)//limit),value=1,step=1)-1)*limit
+    st.markdown(' · '.join(f'<span style="color:{v}">● {k}</span>' for k,v in COLORS.items()),unsafe_allow_html=True)
+    st.plotly_chart(network(nodes,edges,rot,selected,depth,offset,limit,layers,quadrants),use_container_width=True,on_select=clicked,selection_mode='points',key=chartkey)
+    st.caption(f'{total:,} holdings in current neighborhood before filters. Published memberships are reported ETF exposures, not complete factor classifications. Gray nodes lack comparable prices.')
+    a,b=st.columns([2,1])
+    with a:
+        if selected in p and selected!=benchmark:show(rotation(p,benchmark,[selected],horizon))
+        elif selected:st.info('No independent comparable rotation history for this node.')
+    with b:
+        st.subheader('Node inspector')
+        if selected:
+            st.metric(selected,pct(ret.get(selected,np.nan)),pct(alpha.get(selected,np.nan))+' excess');st.caption(nodes[selected]);
+            if selected in rot.index:st.write(rot.loc[selected].to_dict())
+            neighbors=sorted({v if u==selected else u for u,v in edges if selected in (u,v)});table(pd.DataFrame({'Related node':neighbors,'Tier':[nodes[k] for k in neighbors]}))
+        else:st.info('Select a node to inspect its connections.')
+    help_topic('Relationships')
 elif page=='Rotation':
+    help_topic(page)
     category=st.radio('Exposure',['All','Country','Asset','Sector','Factor','Holding'],horizontal=True);ranked=exposure_ranking(nodes,alpha,category);keys=ranked.index.tolist();chosen=list(dict.fromkeys(keys[-6:]+keys[:4]));horizon=st.radio('Model',['Tactical','Intermediate','Strategic'],index=1,horizontal=True)
     if not chosen:st.info('No eligible observations in this category.');st.stop()
     a,b=st.columns([3,2]);
@@ -100,21 +119,8 @@ elif page=='Rotation':
     table(ranked.sort_values(ascending=False).rename('Excess return').apply(pct).reset_index(names='Instrument'))
     if r:
         d=r.read(ref,m,'overview.parquet');d=d[d.scope.eq(scope)];cols=[x for x in ['ticker','category','date','lifecycle','intermediate_quadrant','intermediate_rs','intermediate_rm'] if x in d];st.subheader('Published lifecycle and rotation');table(d[cols])
-elif page=='Relationships':
-    a,b=st.columns([3,1]);statekey='node_'+scope+'_'+mode;network='network_'+scope+'_'+mode
-    with a:
-        def clicked():
-            pts=st.session_state.get(network,{}).get('selection',{}).get('points',[])
-            if pts and pts[0].get('customdata') in nodes:st.session_state[statekey]=pts[0]['customdata']
-        selected=st.selectbox('Search / inspect', ['Overview']+sorted(nodes),key=statekey);selected=None if selected=='Overview' else selected
-        st.plotly_chart(graph(nodes,edges,alpha,selected),use_container_width=True,on_select=clicked,selection_mode='points',key=network)
-    with b:
-        st.subheader('Node inspector')
-        if selected:
-            st.metric(selected,pct(ret[selected]),pct(alpha[selected])+' excess');st.caption(nodes[selected]);neighbors=sorted({v if u==selected else u for u,v in edges if selected in (u,v)});st.write(f'{len(neighbors):,} connections');table(pd.DataFrame({'Related node':neighbors,'Tier':[nodes[k] for k in neighbors]}))
-        else:st.info('Select a node to inspect its connections.')
-    st.caption('Progressive disclosure: up to 80 related holdings. Published network contains benchmark links only; full relationships are demo-only.')
 elif page=='Macro & Sentiment':
+    help_topic(page)
     a,b=st.columns(2)
     with a:
         z=extra('intermarket');z=z[z.scope.eq(scope)] if 'scope' in z else z
@@ -147,6 +153,7 @@ elif page=='Macro & Sentiment':
             z=extra('breadth') if scope=='USA' else pd.DataFrame();st.caption('Published USA ETF constituent breadth (not full universe).');table(z) if not z.empty else st.info('Holding breadth unavailable.')
     st.caption('FX conversion and volatility term structure are not yet implemented; PCR deferred.')
 elif page=='Risk & Validation':
+    help_topic(page)
     if not chosen:st.info('No eligible exposure history.');st.stop()
     n=30 if st.radio('Correlation window',['30-Day','1-Year'],horizontal=True)=='30-Day' else 252;a,b=st.columns(2)
     with a:show(correlation(p,chosen,n))

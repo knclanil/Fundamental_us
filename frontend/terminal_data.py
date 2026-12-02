@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 from itertools import combinations
 BENCH={'Global':'MSCI ACWI','USA':'VTI','India':'Nifty 500'}
-SECTORS=['Technology','Financials','Industrials','Energy','Health care','Consumer','Utilities','Materials']
+SECTORS=['Technology','Banking','Industrials','Energy','Health care','Consumer','Utilities','Materials']
 FACTORS=['Value','Growth','Momentum','Quality','Low volatility','Size']
 
 def mock(scope):
@@ -20,7 +20,8 @@ def mock(scope):
         factors=[add(region+' '+f,'Factor',common+rng.normal(0,.005,n)) for f in FACTORS]
         for k in [country,asset]+sectors+factors:edges.add(tuple(sorted((BENCH[region],k))));edges.add(tuple(sorted((BENCH['Global'],k))))
         for i in range(count):
-            k=add(f'{region}-{i+1:04d}','Holding',common+rng.normal(rng.normal(0,.0002),.015,n)); holdings.append(k);caps[k]=float(rng.lognormal(4,1.5));volumes[k]=float(rng.lognormal(0,.4)); related=[country,asset,sectors[i%len(sectors)],*rng.choice(factors,2,replace=False)]
+            k=add('SBI (SBIN) · demo' if region=='India' and i==1 else f'{region}-{i+1:04d}','Holding',common+rng.normal(rng.normal(0,.0002),.015,n)); holdings.append(k);caps[k]=float(rng.lognormal(4,1.5));volumes[k]=float(rng.lognormal(0,.4)); related=[country,asset,sectors[i%len(sectors)],*rng.choice(factors,2,replace=False)]
+            if region=='India' and i==1:related.append(factors[0])
             edges.update(tuple(sorted(p)) for p in combinations([k]+related,2))
         for a in ['Gold','Silver','Bonds','Cash']: 
             k=add(region+' '+a,'Asset',common*(.1 if a=='Cash' else -.15)+rng.normal(.0001,.003,n));edges.add(tuple(sorted((country,k))));edges.add(tuple(sorted((BENCH[region],k))))
