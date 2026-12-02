@@ -55,12 +55,21 @@ def fetch_snapshot(pid,today,session):
         except (ValueError,requests.RequestException,UnicodeError) as e: errors.append(f'{day}: {e}')
     raise ValueError('; '.join(errors)[-1500:])
 
-def run_market(store,minutes=45):
+def run_market(store,minutes=45,global_scope=False):
     import yfinance as yf
     from .expansion import QueryBudgetReached
     report={'status':'RUNNING','prices':{},'holdings':{}}
-    path=Path('pilot-evidence/market_v60.json');path.parent.mkdir(exist_ok=True)
+    path=Path('pilot-evidence/global_market_v11.json' if global_scope else 'pilot-evidence/market_v60.json');path.parent.mkdir(exist_ok=True)
     deadline=time.monotonic()+minutes*60; today=datetime.now(timezone.utc).date(); ds=today.isoformat()
+    if global_scope:
+        from global_core.market_registry import GLOBAL_SYMBOLS, GLOBAL_PORTFOLIOS, exposures
+        symbols=GLOBAL_SYMBOLS
+        portfolios=GLOBAL_PORTFOLIOS
+        categories=[dict(ticker=r['ticker'],category='global_'+r['category'],benchmark='ACWI') for r in exposures()]
+    else:
+        symbols=list(dict.fromkeys(ASSETS+SECTORS+FACTORS))
+        portfolios=PORTFOLIOS
+        categories=[dict(ticker=t,category=c,benchmark='SPY') for c,ts in [('asset',ASSETS),('sector_proxy',SECTORS),('factor_proxy',FACTORS)] for t in ts]
     # Store.merge uses the existing shared query budget and staging cleanup.
     TABLES.update(SCHEMA)
     try:
@@ -72,11 +81,11 @@ def run_market(store,minutes=45):
             store.client.create_table(t,exists_ok=True)
         state=store.ref('etl_market_state')
         done={(r[0],r[1]) for r in store.q(f"SELECT kind,item FROM {state} WHERE last_success=DATE '{ds}' AND status='OK'")[0]}
-        Store.merge(store,'dm_market_asset',[dict(ticker=t,category=c,benchmark='SPY') for c,ts in [('asset',ASSETS),('sector_proxy',SECTORS),('factor_proxy',FACTORS)] for t in ts])
+        Store.merge(store,'dm_market_asset',categories)
         staged={n:[] for n in SCHEMA}
         def checkpoint(kind,item,error=None):
             staged['etl_market_state'].append(dict(kind=kind,item=item,last_success=ds if error is None else None,status='OK' if error is None else 'ERROR',error=error))
-        for ticker in dict.fromkeys(ASSETS+SECTORS+FACTORS):
+        for ticker in symbols:
             if time.monotonic()>=deadline:break
             if ('price',ticker) in done:report['prices'][ticker]='CURRENT';continue
             store.storage_guard()
@@ -92,22 +101,22 @@ def run_market(store,minutes=45):
             staged['ft_asset_daily_price'].extend(rows);checkpoint('price',ticker);report['prices'][ticker]=len(rows)
         existing={(r[0],str(r[1]),r[2]) for r in store.q(f'SELECT portfolio_id,as_of,checksum FROM {store.ref("ft_etf_holdings_snapshot")}')[0]}
         with requests.Session() as session:
-            for pid,category in PORTFOLIOS.items():
+            for pid,category in portfolios.items():
                 if time.monotonic()>=deadline:break
                 if ('holdings',pid) in done:report['holdings'][pid]='CURRENT';continue
                 store.storage_guard()
                 try:name,meta,rows=fetch_snapshot(pid,today,session)
                 except (ValueError,requests.RequestException) as e:
                     report['holdings'][pid]=str(e);checkpoint('holdings',pid,str(e)[:1000]);continue
+                staged['dm_etf'].append(dict(portfolio_id=pid,category=category,fund_name=name))
                 if (pid,meta['as_of'],meta['checksum']) in existing:
                     checkpoint('holdings',pid);report['holdings'][pid]='UNCHANGED';continue
-                staged['dm_etf'].append(dict(portfolio_id=pid,category=category,fund_name=name))
                 staged['ft_etf_holdings'].extend(rows)
                 staged['ft_etf_holdings_snapshot'].append(meta);checkpoint('holdings',pid);report['holdings'][pid]=len(rows)
         for n in ('ft_asset_daily_price','dm_etf','ft_etf_holdings','ft_etf_holdings_snapshot','etl_market_state'):
             store.storage_guard()
             Store.merge(store,n,staged[n])
-        report['status']='SWEEP_FINISHED' if len(report['prices'])==len(set(ASSETS+SECTORS+FACTORS)) and len(report['holdings'])==len(PORTFOLIOS) else 'RESUME_REQUIRED'
+        report['status']='SWEEP_FINISHED' if len(report['prices'])==len(symbols) and len(report['holdings'])==len(portfolios) else 'RESUME_REQUIRED'
     except QueryBudgetReached as e:report.update(status='RESUME_REQUIRED',stop_reason=str(e))
     except Exception as e:report.update(status='FAILED',error=str(e));raise
     finally:

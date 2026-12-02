@@ -32,7 +32,7 @@ class ExpansionStore(Store):
             if "query exceeded limit for bytes billed" in str(exc).lower():
                 raise QueryBudgetReached(str(exc)) from exc
             raise
-        self.bytes-=cap-(job.total_bytes_billed or 0)
+        if job.total_bytes_billed is not None: self.bytes-=cap-job.total_bytes_billed
         if hasattr(self, "jobs"):
             self.jobs.append(dict(job_id=getattr(job,"job_id",None),bytes_billed=job.total_bytes_billed,operation=sql.split()[0],target=sql.split()[1] if sql.startswith("MERGE ") else None))
         return rows,job.num_dml_affected_rows

@@ -1,21 +1,46 @@
-from .expansion import ExpansionStore, main, RUN_BUDGET
+from .expansion import ExpansionStore, main, QueryBudgetReached
 from .market_v60 import run_market
 from .analytics_v70 import run_analytics
 from .maintenance_v71 import MARKET_CAP, FINANCIAL_CAP, AUDIT_CAP, monthly_usage
 
 
 def run():
-    store=ExpansionStore()
     import json
     from pathlib import Path
-    evidence=Path("pilot-evidence"); evidence.mkdir(exist_ok=True)
-    (evidence/"monthly_usage_v71.json").write_text(json.dumps(monthly_usage(store),indent=2))
-    store.run_budget=MARKET_CAP
-    run_market(store)
-    store.run_budget=FINANCIAL_CAP
-    store.financial_soft_budget=FINANCIAL_CAP
-    main(store)
-    store.run_budget=AUDIT_CAP
-    run_analytics(store)
+    from global_core.market_v11 import publish_views
+    store=ExpansionStore()
+    evidence=Path('pilot-evidence'); evidence.mkdir(exist_ok=True)
+    usage=monthly_usage(store)
+    (evidence/'monthly_usage_v71.json').write_text(json.dumps(usage,indent=2))
+    gib=1024**3
+    # Observed project usage guard, not a billing ledger. Stop on incomplete enumeration.
+    if usage['status']!='OBSERVED':
+        (evidence/'global_v11_summary.json').write_text(json.dumps({'status':'DEFERRED_USAGE_UNAVAILABLE','usage':usage}))
+        return
+    limit=min(5*gib,max(0,700*gib-usage['observed_bytes']),max(0,23*gib-usage['today_bytes']))
+    report={'status':'RUNNING','query_limit':limit,'usage':usage}
+    try:
+        if limit<256*1024**2:
+            report['status']='DEFERRED_BUDGET';return
+        store.run_budget=min(limit,MARKET_CAP)
+        run_market(store)
+        # Reserve a separate Global slice; shared price checkpoints avoid duplicate downloads.
+        store.run_budget=min(limit,store.bytes+gib)
+        run_market(store,global_scope=True)
+        store.run_budget=min(limit,store.bytes+128*1024**2)
+        publish_views(store)
+        store.run_budget=min(limit,store.bytes+1280*1024**2)
+        store.financial_soft_budget=store.run_budget
+        main(store)
+        store.run_budget=limit
+        run_analytics(store)
+        report['status']='SWEEP_EXECUTED'
+    except QueryBudgetReached as exc:
+        report.update(status='RESUME_REQUIRED',error=str(exc))
+    except Exception as exc:
+        report.update(status='FAILED',error=str(exc));raise
+    finally:
+        report['query_bytes_accounted']=store.bytes
+        (evidence/'global_v11_summary.json').write_text(json.dumps(report,indent=2))
 
 if __name__=='__main__':run()

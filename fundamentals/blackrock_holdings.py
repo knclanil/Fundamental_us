@@ -28,7 +28,7 @@ def parse_holdings(raw, fund):
     if header is None:
         raise ValueError(f'{fund}: BlackRock holdings header missing')
     observed = next((r[1] for r in rows[:header] if len(r) >= 2 and r[0].strip() == 'Fund Holdings as of'), None)
-    if not observed:
+    if not observed or observed.strip() in ('','-'):
         raise ValueError(f'{fund}: holdings as-of date missing')
     as_of = datetime.strptime(observed.strip(), '%b %d, %Y').date().isoformat()
     indices = {name: i for i, name in enumerate(rows[header])}

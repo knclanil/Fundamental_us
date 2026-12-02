@@ -1,0 +1,23 @@
+from .market_registry import INVENTORY, GLOBAL_SYMBOLS, GLOBAL_PORTFOLIOS, exposures
+from .market_v11 import definitions
+from bigquery_pilot.market_v60 import ASSETS, SECTORS, FACTORS, PORTFOLIOS
+
+
+def test_inventory():
+    assert {k:len(v) for k,v in INVENTORY.items()}==dict(country=20,asset=9,sector=10,factor=7)
+    assert len(GLOBAL_SYMBOLS)==47
+    assert len(set(GLOBAL_SYMBOLS)&set(ASSETS+SECTORS+FACTORS))==7
+    assert len(set(GLOBAL_PORTFOLIOS)|set(PORTFOLIOS))==35
+    assert len({(r['ticker'],r['category']) for r in exposures()})==47
+
+
+def test_views_preserve_scope():
+    class Store: dataset='project.dataset'
+    state={'tables':{'dm_ticker':{'target':'project.dataset.ind_g_0123456789abcdef_dm_ticker'}}}
+    views=dict(definitions(Store(),state))
+    assert 'ACWI' in views['global_rotation_daily']
+    assert 'OUT_OF_SCOPE' in views['global_holdings_mapped']
+    assert 'PROVISIONAL_TICKER_MATCH' in views['global_holdings_mapped']
+    assert 'ind_current_dm_ticker' in views['global_holdings_mapped']
+    assert 'v52_dm_instrument' in views['global_holdings_mapped']
+    assert 'usa_mapped_weight_pct' in views['global_holdings_mapping_coverage']

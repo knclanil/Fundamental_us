@@ -1,0 +1,56 @@
+{
+  "country": {
+    "SPY": "United States",
+    "INDA": "India",
+    "EWJ": "Japan",
+    "MCHI": "China",
+    "EWU": "United Kingdom",
+    "EWG": "Germany",
+    "EWQ": "France",
+    "EWL": "Switzerland",
+    "EWC": "Canada",
+    "EWA": "Australia",
+    "EWY": "South Korea",
+    "EWT": "Taiwan",
+    "EWZ": "Brazil",
+    "EWW": "Mexico",
+    "EZA": "South Africa",
+    "EIDO": "Indonesia",
+    "THD": "Thailand",
+    "EWM": "Malaysia",
+    "KSA": "Saudi Arabia",
+    "UAE": "United Arab Emirates"
+  },
+  "asset": {
+    "VT": "Equities \u00b7 Global",
+    "BNDX": "International Bonds",
+    "IEF": "Government Bonds \u00b7 US",
+    "LQD": "Investment Grade Credit",
+    "HYG": "High Yield Credit",
+    "GLD": "Gold",
+    "DBC": "Commodities",
+    "REET": "Real Estate",
+    "BIL": "Cash / Treasury Bills"
+  },
+  "sector": {
+    "IXN": "Technology",
+    "IXG": "Financials",
+    "IXJ": "Healthcare",
+    "IXC": "Energy",
+    "KXI": "Consumer Staples",
+    "RXI": "Consumer Discretionary",
+    "EXI": "Industrials",
+    "MXI": "Materials",
+    "JXI": "Utilities",
+    "IXP": "Communication Services"
+  },
+  "factor": {
+    "IWVL": "Value",
+    "IWFG": "Growth",
+    "IMTM": "Momentum",
+    "IQLT": "Quality",
+    "ACWV": "Minimum Volatility",
+    "ISZE": "Size",
+    "IDV": "Dividend Yield"
+  }
+}

@@ -38,7 +38,7 @@ def checked_now(rows, duplicates):
 def monthly_usage(store):
     """Best-effort project job telemetry; not a billing ledger or hard quota."""
     start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    total = count = unknown = 0
+    total = count = unknown = today_bytes = 0
     try:
         for job in store.client.list_jobs(all_users=True, min_creation_time=start, max_results=10001):
             count += 1
@@ -47,7 +47,9 @@ def monthly_usage(store):
             if job.job_type == 'query':
                 billed = getattr(job, 'total_bytes_billed', None)
                 if billed is None: unknown += 1
-                else: total += billed
-        return dict(status='OBSERVED', observed_bytes=total, jobs=count, unknown_query_jobs=unknown)
+                else:
+                    total += billed
+                    if job.created and job.created.date()==datetime.now(timezone.utc).date(): today_bytes += billed
+        return dict(status='OBSERVED', observed_bytes=total, today_bytes=today_bytes, jobs=count, unknown_query_jobs=unknown)
     except Exception as exc:
         return dict(status='UNAVAILABLE', error=str(exc), observed_bytes=total, jobs=count)
