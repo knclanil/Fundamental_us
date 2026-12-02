@@ -9,7 +9,7 @@ on:
   schedule:
     - cron: '17 0,6,12,18 * * *'
 permissions:
-  contents: read
+  contents: write
   id-token: write
 concurrency:
   group: fundamental-global-writer
@@ -37,13 +37,22 @@ jobs:
         continue-on-error: true
       - run: pip install git+https://github.com/rongardF/tvdatafeed.git
         continue-on-error: true
-      - run: python -m pytest -q global_core bigquery_pilot v4_mongodb/tests/test_collector.py
+      - run: python -m pytest -q rotation global_core bigquery_pilot v4_mongodb/tests/test_collector.py
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           project_id: ${{ secrets.GCP_PROJECT_ID }}
       - run: python -m global_core.run "$MODE"
+      - name: Publish validated dashboard generation
+        if: success() && env.MODE == 'global' && vars.DASHBOARD_PUBLISH == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f pilot-evidence/rotation_v20.csv.gz || exit 0
+          pip install 'pyarrow>=16,<23'
+          python -m rotation.publish pilot-evidence/rotation_v20.csv.gz "$RUNNER_TEMP/dashboard-generation"
+          bash scripts/publish_dashboard.sh "$RUNNER_TEMP/dashboard-generation"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
