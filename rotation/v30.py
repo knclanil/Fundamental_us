@@ -96,4 +96,6 @@ def supplemental(store,d,prices,assets):
                 for n in (5,21,63,126,252):f[f'net_{n}']=g.transform(lambda s:s.rolling(n).sum())
             save(name,f);report[name]=len(f)
         except Exception as e:report[name]=str(e)
+    from .knowledge import extract
+    report.update(extract(store,path))
     (path/'v30_coverage.json').write_text(json.dumps(report,indent=2))
