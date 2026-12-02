@@ -5,7 +5,7 @@ on:
       mode:
         type: choice
         options: [migrate, verify, india, global]
-        default: verify
+        default: global
   schedule:
     - cron: '17 0,6,12,18 * * *'
 permissions:
@@ -20,9 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-      BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET }}
-      BIGQUERY_LOCATION: ${{ secrets.BIGQUERY_LOCATION }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+      BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET || vars.BIGQUERY_DATASET }}
+      BIGQUERY_LOCATION: ${{ secrets.BIGQUERY_LOCATION || vars.BIGQUERY_LOCATION }}
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements-bigquery-pilot.txt -r india/requirements.txt
+      - run: pip install -r requirements-bigquery-pilot.txt -r india/requirements.txt 'pyarrow>=16,<23'
       - run: pip install mcx-data
         continue-on-error: true
       - run: pip install git+https://github.com/rongardF/tvdatafeed.git
@@ -40,19 +40,27 @@ jobs:
       - run: python -m pytest -q rotation global_core bigquery_pilot v4_mongodb/tests/test_collector.py
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
-          project_id: ${{ secrets.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       - run: python -m global_core.run "$MODE"
       - name: Publish validated dashboard generation
         if: success() && env.MODE == 'global' && vars.DASHBOARD_PUBLISH == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          test -f pilot-evidence/rotation_v20.csv.gz || exit 0
-          pip install 'pyarrow>=16,<23'
+          mkdir -p pilot-evidence
+          report=pilot-evidence/dashboard_publication.json
+          echo '{"status":"STARTED","release":"2.1.1"}' > "$report"
+          trap 'echo "{\"status\":\"FAILED\",\"release\":\"2.1.1\"}" > "$report"' ERR
+          if [[ ! -s pilot-evidence/rotation_v20.csv.gz ]]; then
+            echo '{"status":"DEFERRED","reason":"Missing rotation snapshot; inspect global_v11_summary.json","release":"2.1.1"}' > "$report"
+            echo '::warning::Dashboard publication deferred: rotation snapshot missing'
+            exit 0
+          fi
           python -m rotation.publish pilot-evidence/rotation_v20.csv.gz "$RUNNER_TEMP/dashboard-generation"
           bash scripts/publish_dashboard.sh "$RUNNER_TEMP/dashboard-generation"
+          echo '{"status":"PUBLISHED_OR_UNCHANGED","release":"2.1.1"}' > "$report"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

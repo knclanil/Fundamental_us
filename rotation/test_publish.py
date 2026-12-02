@@ -16,3 +16,9 @@ def test_parquet_roundtrip(tmp_path):
     pytest.importorskip('pyarrow')
     p=tmp_path/'x.csv';pd.DataFrame([dict(scope=s,category='asset',ticker=b,date='2026-01-01',benchmark=b) for s,b in [('USA','VTI'),('Global','ACWI'),('India','NIFTY_500')]]).to_csv(p,index=False)
     out=tmp_path/'out';m=build(p,out);r=Reader(local=str(out));ref,m=r.manifest();assert len(r.read(ref,m,'overview.parquet'))==3
+
+def test_startup_diagnostics(tmp_path):
+    r=Reader(local=str(tmp_path))
+    with pytest.raises(RuntimeError,match='retrieval failed'):r.manifest()
+    (tmp_path/'manifest.json').write_text('{}')
+    with pytest.raises(RuntimeError,match='Invalid manifest'):r.manifest()

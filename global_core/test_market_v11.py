@@ -34,6 +34,6 @@ def test_mapping_aggregates_reference_input_not_output_alias():
 def test_price_recovery():
     from .market_registry import provider_symbol
     assert 'ISZE' not in GLOBAL_SYMBOLS
-    assert provider_symbol('IWVL')=='IWVL.L'
+    assert provider_symbol('IVLU')=='IVLU' and 'IWVL' not in GLOBAL_SYMBOLS
     assert provider_symbol('SPY')=='SPY'
     assert '275382' in GLOBAL_PORTFOLIOS

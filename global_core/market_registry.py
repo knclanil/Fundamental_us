@@ -7,7 +7,7 @@ INVENTORY=json.loads((ROOT/'market_inventory.json').read_text())
 GLOBAL_PORTFOLIOS={p:'global_factor' for p in '271538 275382 239499 239605 271540'.split()}
 GLOBAL_PORTFOLIOS.update({p:'global_sector' for p in '239740 239744 239753 239739 239742 239741 239751 239745 239748 239750'.split()})
 DISABLED_SYMBOLS={"ISZE"}
-PRICE_ALIASES={"IWVL":"IWVL.L"}
+PRICE_ALIASES={}
 
 def provider_symbol(ticker):
     return PRICE_ALIASES.get(ticker,ticker)

@@ -23,11 +23,16 @@ class Reader:
                 else:
                     headers={'Authorization':'Bearer '+self.token} if self.token else {}
                     r=requests.get(f'https://api.github.com/repos/{self.repo}/git/ref/heads/dashboard-data',headers=headers,timeout=15);r.raise_for_status();ref=r.json()['object']['sha']
-                m=json.loads(self.get('manifest.json',ref));assert m['schema']==1
+                m=json.loads(self.get('manifest.json',ref))
+                if m.get('schema')!=1 or not m.get('groups') or 'overview.parquet' not in m.get('files',{}):raise ValueError('Invalid dashboard manifest')
                 self.last=(ref,m);self.warning=''
             except Exception as e:
                 self.warning='Refresh unavailable; displaying last validated manifest.'
-                if not self.last:raise RuntimeError('Dashboard publication unavailable') from e
+                if not self.last:
+                    status=getattr(getattr(e,'response',None),'status_code',None)
+                    reason={401:'GitHub token invalid or expired',403:'GitHub access denied or API rate limited',404:'Repository, dashboard-data branch or manifest not found; check token access and publication'}.get(status)
+                    if not reason:reason='Invalid manifest' if isinstance(e,ValueError) else 'GitHub or local data retrieval failed'
+                    raise RuntimeError(reason) from e
             return self.last
     def read(self,ref,m,path,columns=None):
         meta=m['files'][path];key=(m['generation'],path)

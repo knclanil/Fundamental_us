@@ -10,7 +10,7 @@ def definitions(store):
     p=r('ft_asset_daily_price'); h=r('ft_etf_holdings'); s=r('ft_etf_holdings_snapshot')
     yield 'market_rotation_daily', f'''WITH aligned AS (
  SELECT p.ticker,p.trading_date,p.adjusted_close,SAFE_DIVIDE(p.adjusted_close,b.adjusted_close) relative
- FROM {p} p JOIN {p} b USING(trading_date) WHERE b.ticker='SPY' AND p.ticker IN (SELECT ticker FROM {r('dm_market_asset')} WHERE NOT STARTS_WITH(category,'global_')) AND p.adjusted_close>0 AND b.adjusted_close>0),
+ FROM {p} p JOIN {p} b USING(trading_date) WHERE b.ticker='VTI' AND p.ticker IN (SELECT ticker FROM {r('dm_market_asset')} WHERE NOT STARTS_WITH(category,'global_')) AND p.adjusted_close>0 AND b.adjusted_close>0),
  lagged AS (SELECT *, LAG(adjusted_close) OVER w prev, LAG(relative,21) OVER w rel21,
  LAG(relative,63) OVER w rel63, LAG(relative,126) OVER w rel126,
  LAG(relative,252) OVER w rel252, LAG(adjusted_close,21) OVER w p21,

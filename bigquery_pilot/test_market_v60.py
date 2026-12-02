@@ -15,4 +15,4 @@ def test_wrong_date():
 
 def test_universe():
     assert len(PORTFOLIOS)==20 and len(SECTORS)==11 and len(FACTORS)==7
-    assert len(set(ASSETS+SECTORS+FACTORS))==38
+    assert len(set(ASSETS+SECTORS+FACTORS))==39

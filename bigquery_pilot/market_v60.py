@@ -9,7 +9,7 @@ from fundamentals.blackrock_holdings import BASE, HEADERS
 from .run import TABLES, Store
 from .model import price_rows
 
-ASSETS = 'SPY IWV IWB QQQ IJH IWM IWC SHY IEF TLT LQD HYG TIP BIL VNQ GLD SLV DBC USO UUP ^VIX'.split()
+ASSETS = 'VTI SPY IWV IWB QQQ IJH IWM IWC SHY IEF TLT LQD HYG TIP BIL VNQ GLD SLV DBC USO UUP ^VIX'.split()
 SECTORS = 'XLC XLY XLP XLE XLF XLV XLI XLB XLRE XLK XLU'.split()
 FACTORS = 'IVE IVW MTUM QUAL USMV IWM VYM'.split()
 PORTFOLIOS = {**{p:'factor' for p in '239695 239728 256101 239563 239725 239710 251614'.split()}, **{p:'sector' for p in '239505 239511 239506 239524 239508 239507 239520 239503 239523 239514 239522'.split()}, '239707':'broad','239714':'broad'}
@@ -71,7 +71,7 @@ def run_market(store,minutes=45,global_scope=False):
     else:
         symbols=list(dict.fromkeys(ASSETS+SECTORS+FACTORS))
         portfolios=PORTFOLIOS
-        categories=[dict(ticker=t,category=c,benchmark='SPY') for c,ts in [('asset',ASSETS),('sector_proxy',SECTORS),('factor_proxy',FACTORS)] for t in ts]
+        categories=[dict(ticker=t,category=c,benchmark='VTI') for c,ts in [('asset',ASSETS),('sector_proxy',SECTORS),('factor_proxy',FACTORS)] for t in ts]
     # Store.merge uses the existing shared query budget and staging cleanup.
     TABLES.update(SCHEMA)
     try:

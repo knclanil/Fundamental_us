@@ -14,7 +14,11 @@ def secret(key,default):
     except FileNotFoundError:return default
 r=reader(os.getenv('DASHBOARD_REPO',secret('DASHBOARD_REPO','knclanil/Fundamental_us')),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''))
 try:ref,m=r.manifest()
-except Exception:st.error('No published dashboard generation available.');st.stop()
+except RuntimeError as exc:
+    st.error('No published dashboard generation available.')
+    st.info(str(exc))
+    st.caption('Check the global workflow dashboard publication report and dashboard-data branch. No database reset is needed.')
+    st.stop()
 if r.warning:st.warning(r.warning)
 st.caption('Published '+m['published_at']+' | '+m['generation'][:12])
 page=st.sidebar.radio('Page',['Market overview','Country rotation','Asset rotation','Sector rotation','Factor rotation','Data health'])
