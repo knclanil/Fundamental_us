@@ -5,10 +5,10 @@ from bigquery_pilot.market_v60 import ASSETS, SECTORS, FACTORS, PORTFOLIOS
 
 def test_inventory():
     assert {k:len(v) for k,v in INVENTORY.items()}==dict(country=20,asset=9,sector=10,factor=7)
-    assert len(GLOBAL_SYMBOLS)==47
+    assert len(GLOBAL_SYMBOLS)==46
     assert len(set(GLOBAL_SYMBOLS)&set(ASSETS+SECTORS+FACTORS))==7
     assert len(set(GLOBAL_PORTFOLIOS)|set(PORTFOLIOS))==35
-    assert len({(r['ticker'],r['category']) for r in exposures()})==47
+    assert len({(r['ticker'],r['category']) for r in exposures()})==46
 
 
 def test_views_preserve_scope():
@@ -29,3 +29,11 @@ def test_mapping_aggregates_reference_input_not_output_alias():
     assert sql.count('MIN(src.company_id) company_id') == 2
     assert sql.count('HAVING COUNT(DISTINCT src.company_id)=1') == 2
     assert 'COUNT(DISTINCT company_id)' not in sql
+
+
+def test_price_recovery():
+    from .market_registry import provider_symbol
+    assert 'ISZE' not in GLOBAL_SYMBOLS
+    assert provider_symbol('IWVL')=='IWVL.L'
+    assert provider_symbol('SPY')=='SPY'
+    assert '275382' in GLOBAL_PORTFOLIOS

@@ -62,8 +62,10 @@ def run_market(store,minutes=45,global_scope=False):
     path=Path('pilot-evidence/global_market_v11.json' if global_scope else 'pilot-evidence/market_v60.json');path.parent.mkdir(exist_ok=True)
     deadline=time.monotonic()+minutes*60; today=datetime.now(timezone.utc).date(); ds=today.isoformat()
     if global_scope:
-        from global_core.market_registry import GLOBAL_SYMBOLS, GLOBAL_PORTFOLIOS, exposures
+        from global_core.market_registry import GLOBAL_SYMBOLS, GLOBAL_PORTFOLIOS, exposures, provider_symbol, DISABLED_SYMBOLS
         symbols=GLOBAL_SYMBOLS
+        report["disabled_symbols"]=sorted(DISABLED_SYMBOLS)
+        report["provider_symbols"]={t:provider_symbol(t) for t in symbols}
         portfolios=GLOBAL_PORTFOLIOS
         categories=[dict(ticker=r['ticker'],category='global_'+r['category'],benchmark='ACWI') for r in exposures()]
     else:
@@ -91,7 +93,7 @@ def run_market(store,minutes=45,global_scope=False):
             store.storage_guard()
             try:
                 start=today-timedelta(days=1827); end=today-timedelta(days=1)
-                frame=yf.Ticker(ticker).history(start=start.isoformat(),end=today.isoformat(),auto_adjust=False,actions=False,raise_errors=True,timeout=30)
+                frame=yf.Ticker(provider_symbol(ticker) if global_scope else ticker).history(start=start.isoformat(),end=today.isoformat(),auto_adjust=False,actions=False,raise_errors=True,timeout=30)
                 if frame.index.has_duplicates:raise ValueError('Duplicate sessions')
                 rows,_=price_rows(frame,start,end,0)
                 if len(rows)<1000 or (end-date.fromisoformat(rows[-1]['trading_date'])).days>7:raise ValueError('Insufficient or stale five-year history')

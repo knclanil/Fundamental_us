@@ -56,6 +56,39 @@ class ExpansionStore(Store):
             update=' WHEN MATCHED AND ('+' OR '.join(f'T.{c} IS DISTINCT FROM S.{c}' for c in non)+') THEN UPDATE SET '+','.join(f'{c}=S.{c}' for c in non) if non else ''
             return self.q(f'MERGE {self.ref(n)} T USING `{stage}` S ON {on}{update} WHEN NOT MATCHED THEN INSERT ({",".join(cols)}) VALUES ({",".join("S."+c for c in cols)})')[1]
         finally:self.client.delete_table(stage,not_found_ok=True)
+    def merge_batch_atomic(self, data):
+        """Stage all tables, estimate each MERGE, then commit as one transaction."""
+        import uuid
+        from datetime import datetime, timezone
+        stages=[]; statements=[]
+        try:
+            for n in TABLES:
+                rows=data[n]
+                if not rows: continue
+                keys,spec,part,_=TABLES[n]; cols=[x.split(':')[0] for x in spec.split(',')]
+                stage=self.dataset+'._v521_'+uuid.uuid4().hex
+                schema=[self.bq.SchemaField(c,'BYTES' if c in KEYS else t) for c,t in (x.split(':') for x in spec.split(','))]
+                table=self.bq.Table(stage,schema=schema); table.expires=datetime.now(timezone.utc)+timedelta(hours=2)
+                self.client.create_table(table); stages.append(stage)
+                self.client.load_table_from_json([binary_row(r) for r in rows],stage,job_config=self.bq.LoadJobConfig(schema=schema)).result()
+                on=' AND '.join('T.'+k+'=S.'+k for k in keys.split(','))
+                if part: on+=f" AND T.{part} BETWEEN DATE '{min(r[part] for r in rows)}' AND DATE '{max(r[part] for r in rows)}'"
+                non=[c for c in cols if c not in keys.split(',')]
+                update=' WHEN MATCHED AND ('+' OR '.join(f'T.{c} IS DISTINCT FROM S.{c}' for c in non)+') THEN UPDATE SET '+','.join(f'{c}=S.{c}' for c in non) if non else ''
+                statements.append(f'MERGE {self.ref(n)} T USING `{stage}` S ON {on}{update} WHEN NOT MATCHED THEN INSERT ({",".join(cols)}) VALUES ({",".join("S."+c for c in cols)})')
+            if not statements:return
+            mib=1024**2
+            estimate=0
+            for sql in statements:
+                job=self.client.query(sql,job_config=self.bq.QueryJobConfig(dry_run=True,use_query_cache=False))
+                if job.total_bytes_processed is None:raise QueryBudgetReached('Unknown batch cost')
+                estimate+=max(20*mib,((job.total_bytes_processed+mib-1)//mib)*mib)
+            if estimate+40*mib>getattr(self,'run_budget',RUN_BUDGET)-self.bytes:
+                raise QueryBudgetReached(f'Atomic batch preflight requires {estimate+40*mib} bytes including checkpoint reserve')
+            self.q('BEGIN TRANSACTION;\n'+';\n'.join(statements)+';\nCOMMIT TRANSACTION;')
+        finally:
+            for stage in stages:self.client.delete_table(stage,not_found_ok=True)
+
     def storage_guard(self):
         total=sum(self.client.get_table(t.reference).num_bytes or 0 for t in self.client.list_tables(self.dataset) if t.table_type=='TABLE')
         if total>int(4.5*1024**3):raise RuntimeError('Storage guard reached')
@@ -138,7 +171,7 @@ def main(store=None):
                 except Exception as exc:statuses.append(dict(ticker=r.ticker,status='ACQUIRE_ERROR',market_cap=None,error=f'{type(exc).__name__}: {exc}'[:1000]));report['companies'][r.ticker]=f'{type(exc).__name__}: {exc}'[:1000]
             if data:
                 combined=combine(data,TABLES)
-                for n in TABLES:store.merge_binary(n,combined[n])
+                store.merge_batch_atomic(combined)
     
             refresh={r.ticker for r in batch if r.status=='ACQUIRED'}
             for row in statuses:
@@ -153,7 +186,7 @@ def main(store=None):
         if store.bytes< int(1.5*1024**3):store.views()
         report['storage_bytes_after']=store.storage_guard()
     except QueryBudgetReached as exc:
-        report.update(status='BACKFILL',stop_reason='QUERY_BUDGET',budget_detail=str(exc),partial_batch_replay=True)
+        report.update(status='BACKFILL',stop_reason='QUERY_BUDGET',budget_detail=str(exc),atomic_batch_publication=True,checkpoint_replay_possible=True)
         report['storage_bytes_after']=store.storage_guard()
     except Exception as exc:report.update(status='FAILED',error=str(exc));raise
     finally:

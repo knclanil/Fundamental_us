@@ -7,7 +7,7 @@ from .maintenance_v71 import MARKET_CAP, FINANCIAL_CAP, AUDIT_CAP, monthly_usage
 def run():
     import json
     from pathlib import Path
-    from global_core.market_v11 import publish_views
+    from global_core.market_v11 import publish_views, report_coverage
     store=ExpansionStore()
     evidence=Path('pilot-evidence'); evidence.mkdir(exist_ok=True)
     usage=monthly_usage(store)
@@ -29,9 +29,11 @@ def run():
         run_market(store,global_scope=True)
         store.run_budget=min(limit,store.bytes+128*1024**2)
         publish_views(store)
-        store.run_budget=min(limit,store.bytes+1280*1024**2)
+        store.run_budget=min(limit,store.bytes+2304*1024**2)
         store.financial_soft_budget=store.run_budget
         main(store)
+        store.run_budget=limit
+        report_coverage(store)
         store.run_budget=limit
         run_analytics(store)
         report['status']='SWEEP_EXECUTED'
