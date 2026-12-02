@@ -15,19 +15,28 @@ def run(store):
     registry=[('Global',r['category'],r['ticker'],r['label']) for r in exposures() if r['category']!='benchmark']
     registry += [('USA',c,t,t) for c,ts in [('asset',ASSETS),('sector',SECTORS),('factor',FACTORS)] for t in ts if t not in ('^VIX','VTI')]
     registry += [('India',str(r.category).lower(),r.ticker,r.label) for r in ind[['ticker','label','category']].drop_duplicates().itertuples() if str(r.category).upper() in ('SECTOR','FACTOR','BENCHMARK') and r.ticker!='NIFTY_500']
-    # Domestic INR assets only; exclude non-INR and non-price-index series to avoid mixed return bases.
-    rows=store.q(f'''SELECT a.code,a.name,a.asset_class,CAST(p.trading_date AS DATE),p.close FROM `{d}.ind_current_ft_asset_daily_price` p JOIN `{d}.ind_current_dm_asset` a ON p.entity_id=a.code WHERE a.currency='INR' AND a.price_type='PRICE_INDEX' AND p.close>0 QUALIFY ROW_NUMBER() OVER(PARTITION BY a.code,p.trading_date ORDER BY IF(UPPER(p.source)='NSE',0,1),p.retrieved DESC,p.source)=1''')[0]
-    assets=pd.DataFrame([tuple(r) for r in rows],columns=ind.columns)
-    registry += [('India','asset',r.ticker,r.label) for r in assets[['ticker','label']].drop_duplicates().itertuples() if r.ticker!='NIFTY_500']
+    from .india_assets import load,candidates,eligibility,horizon_status
+    assets=candidates(load(store),ind)
+    metadata={}; exclusions=[]
+    for t,z in assets.groupby('ticker'):
+        row=z.iloc[0];status,basis=eligibility(row)
+        if status!='ELIGIBLE':
+            exclusions.append(dict(scope='India',category='asset',ticker=t,status=status,asset_class=row.asset_class,observations=0))
+            continue
+        metadata[t]=(row.asset_class,basis)
+        registry.append(('India','asset',t,row.label))
+        if row.price_type in ('ETF','ETF_PRICE'):
+            assets.loc[z.index,'price']=z.adjusted
     def series(data,t):
-        a=data[data.ticker==t]; return pd.Series(a.price.astype(float).values,index=pd.to_datetime(a.date),dtype=float)
-    output=[]; coverage=[]
+        a=data[(data.ticker==t)&data.date.notna()&data.price.notna()]; return pd.Series(a.price.astype(float).values,index=pd.to_datetime(a.date),dtype=float)
+    output=[]; coverage=exclusions
     for scope,cat,t,label in registry:
         data=ind if scope=='India' else us; b=series(data,BENCHMARKS[scope]); p=series(assets if scope=='India' and cat=='asset' else data,t)
         x=calculate(p,b)
-        coverage.append(dict(scope=scope,category=cat,ticker=t,observations=len(x),last_date=str(x.index.max().date()) if len(x) else None))
+        asset_class,basis=metadata.get(t,('','INR price index')) if scope=='India' and cat=='asset' else ('','INR price index' if scope=='India' else 'USD adjusted price')
+        coverage.append(dict(scope=scope,category=cat,ticker=t,asset_class=asset_class,return_basis=basis,observations=len(x),status='AVAILABLE' if len(x)>=27 else 'INSUFFICIENT_HISTORY' if len(x) else 'NO_ALIGNED_HISTORY',horizons=horizon_status(len(x)),last_date=str(x.index.max().date()) if len(x) else None))
         if x.empty:continue
-        x['scope']=scope;x['category']=cat;x['ticker']=t;x['label']=label;x['benchmark']=BENCHMARKS[scope];x['return_basis']='INR price index' if scope=='India' else 'USD adjusted price';x['trend_strength']=x.price/x.ma200-1
+        x['scope']=scope;x['category']=cat;x['ticker']=t;x['label']=label;x['benchmark']=BENCHMARKS[scope];x['return_basis']=basis;x['asset_class']=asset_class;x['trend_strength']=x.price/x.ma200-1
         x.index.name='date';output.append(x.reset_index())
     if not output:raise RuntimeError('No aligned rotation data')
     result=score(pd.concat(output,ignore_index=True)); result['date']=result.date.dt.strftime('%Y-%m-%d')

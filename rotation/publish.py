@@ -19,7 +19,7 @@ def build(source, destination):
         files[name]={'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
     for (scope,cat),a in d.groupby(['scope','category']):
         if not str(cat).isalnum(): raise ValueError('Invalid category')
-        base=f'{scope}/{cat}';a=a.sort_values('date');latest=a[a.date==a.date.max()]
+        base=f'{scope}/{cat}';a=a.sort_values('date');latest=a.groupby('ticker',sort=False).tail(1)
         groups.append({'scope':scope,'category':cat,'first':str(a.date.min().date()),'last':str(a.date.max().date()),'instruments':int(a.ticker.nunique()),'current':len(latest)})
         summaries.append(latest)
         write(base+'/current.parquet',latest)
@@ -29,6 +29,10 @@ def build(source, destination):
     write('overview.parquet',pd.concat(summaries,ignore_index=True))
     if sum(v['bytes'] for v in files.values())>100*1024**2:raise ValueError('Snapshot exceeds 100 MiB')
     manifest={'schema':1,'generation':hashlib.sha256(d.to_csv(index=False).encode()).hexdigest(),'published_at':pd.Timestamp.now(tz='UTC').isoformat(),'groups':groups,'files':files}
+    coverage=source.parent/'rotation_coverage_v20.json'
+    if coverage.exists():
+        manifest['coverage']=json.loads(coverage.read_text())
+        manifest['generation']=hashlib.sha256((manifest['generation']+json.dumps(manifest['coverage'],sort_keys=True)).encode()).hexdigest()
     (destination/'manifest.json').write_text(json.dumps(manifest,indent=2))
     return manifest
 

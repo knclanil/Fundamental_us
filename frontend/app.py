@@ -23,22 +23,29 @@ if r.warning:st.warning(r.warning)
 st.caption('Published '+m['published_at']+' | '+m['generation'][:12])
 page=st.sidebar.radio('Page',['Market overview','Country rotation','Asset rotation','Sector rotation','Factor rotation','Data health'])
 if page=='Data health':
-    st.dataframe(m['groups']);st.json({'process_rss_MiB':psutil.Process().memory_info().rss/1024**2,'cached_MiB':r.size/1024**2,'cache_hits':r.hits,'cache_misses':r.misses});st.stop()
+    st.dataframe(m['groups']);st.dataframe(m.get('coverage',[]));st.json({'process_rss_MiB':psutil.Process().memory_info().rss/1024**2,'cached_MiB':r.size/1024**2,'cache_hits':r.hits,'cache_misses':r.misses});st.stop()
 if page=='Market overview':
     d=r.read(ref,m,'overview.parquet');st.dataframe(d[['scope','category','ticker','date','score','intermediate_quadrant']].sort_values('score',ascending=False),hide_index=True);st.stop()
 cat=page.split()[0].lower();groups=[g for g in m['groups'] if g['category']==cat]
-if not groups:st.info('No available category data');st.stop()
-scope=st.sidebar.selectbox('Market',sorted({g['scope'] for g in groups}));g=next(g for g in groups if g['scope']==scope);base=f'{scope}/{cat}'
+scope=st.sidebar.selectbox('Market',['Global'] if cat=='country' else ['Global','USA','India'])
+g=next((g for g in groups if g['scope']==scope),None)
+if g is None:
+    st.warning('No published observations for this market/category. See Data health for exclusions.')
+    st.stop()
+base=f'{scope}/{cat}'
 h=st.sidebar.selectbox('Horizon',['intermediate','tactical','strategic']); trail=st.sidebar.selectbox('Weekly trail',[4,8,12,26],index=2)
 day=pd.Timestamp(st.sidebar.date_input('Observation date',pd.Timestamp(g['last']).date(),min_value=pd.Timestamp(g['first']).date(),max_value=pd.Timestamp(g['last']).date()))
 if day.date()==pd.Timestamp(g['last']).date():latest=r.read(ref,m,base+'/current.parquet')
 else:
     z=r.read(ref,m,f'{base}/daily-{day.year}.parquet');z=z[z.date<=day]
     if z.empty:st.info('No observations in selected year before date');st.stop()
-    latest=z[z.date==z.date.max()].copy()
+    latest=z.sort_values('date').groupby('ticker').tail(1).copy()
 a=r.read(ref,m,base+'/weekly.parquet');a=a[a.date<=day]
-st.caption(f"Benchmark: {latest.benchmark.iloc[0]} | {latest.return_basis.iloc[0]} | {latest.date.max().date()} | {len(latest)}/{g['instruments']} instruments")
-cols=['ticker','label','return_1m','return_3m','return_6m','return_1y',h+'_rs',h+'_rm','score','score_change',h+'_quadrant','trend']
+st.caption(f"Benchmark: {latest.benchmark.iloc[0]} | {', '.join(sorted(latest.return_basis.unique()))} | {latest.date.max().date()} | {len(latest)}/{g['instruments']} instruments")
+cols=['ticker','label','date','return_basis','return_1m','return_3m','return_6m','return_1y',h+'_rs',h+'_rm','score','score_change',h+'_quadrant','trend']
+if 'asset_class' in latest:cols.insert(2,'asset_class')
+if scope=="India" and cat=="asset":st.info("Nifty 500 price-index benchmark. Total-return, spot and futures series have different return bases; comparisons are not like-for-like investment returns.")
+if latest.date.nunique()>1:st.warning('Instruments have different last observation dates; stale rows are not current signals.')
 st.dataframe(latest[cols].sort_values('score',ascending=False),hide_index=True,use_container_width=True)
 st.download_button('Export current ranking',latest.to_csv(index=False),'rotation.csv')
 left,right=st.columns(2)

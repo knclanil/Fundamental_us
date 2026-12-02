@@ -51,16 +51,16 @@ jobs:
           set -euo pipefail
           mkdir -p pilot-evidence
           report=pilot-evidence/dashboard_publication.json
-          echo '{"status":"STARTED","release":"2.1.1"}' > "$report"
-          trap 'echo "{\"status\":\"FAILED\",\"release\":\"2.1.1\"}" > "$report"' ERR
+          echo '{"status":"STARTED","release":"2.1.2"}' > "$report"
+          trap 'echo "{\"status\":\"FAILED\",\"release\":\"2.1.2\"}" > "$report"' ERR
           if [[ ! -s pilot-evidence/rotation_v20.csv.gz ]]; then
-            echo '{"status":"DEFERRED","reason":"Missing rotation snapshot; inspect global_v11_summary.json","release":"2.1.1"}' > "$report"
+            echo '{"status":"DEFERRED","reason":"Missing rotation snapshot; inspect global_v11_summary.json","release":"2.1.2"}' > "$report"
             echo '::warning::Dashboard publication deferred: rotation snapshot missing'
             exit 0
           fi
           python -m rotation.publish pilot-evidence/rotation_v20.csv.gz "$RUNNER_TEMP/dashboard-generation"
           bash scripts/publish_dashboard.sh "$RUNNER_TEMP/dashboard-generation"
-          echo '{"status":"PUBLISHED_OR_UNCHANGED","release":"2.1.1"}' > "$report"
+          echo '{"status":"PUBLISHED_OR_UNCHANGED","release":"2.1.2"}' > "$report"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
