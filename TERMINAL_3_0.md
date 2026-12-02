@@ -1,0 +1,8 @@
+# Consolidated 3.0 terminal development build
+Baseline: Fundamental_global_3_0_candidate.zip. Backend and workflow retained, not newly validated. See RELEASE_3_0.md for outstanding backend limitations.
+
+Run `pip install -r frontend/requirements.txt` then `streamlit run frontend/app.py`. Select Synthetic demonstration to explore 3,000 US and 750 India simulated holdings. Published is default and uses existing secrets and verified Parquet reader. No automatic synthetic fallback. `DASHBOARD_LOCAL` can point to a local published snapshot. The previous UI remains available via `streamlit run frontend/legacy_app.py`.
+
+The new UI uses Plotly selection rather than a custom Cytoscape component, with search and progressive disclosure (80 holdings per neighborhood). Asset markers are squares, not rounded rectangles. Production graph uses benchmark/exposure links only; holding-level relationships, FX, RVOL and breadth histories require additional published datasets. Published benchmark is fixed to scope because cross-currency alternatives are not normalized. Synthetic benchmark selection is unrestricted for demonstration. Mock cap weights and RVOL are illustrative fixed values. PCR omitted. VIX and flow tables and published intermarket charts are available when present; no synthetic VIX or FX charts. Fundamental screener and full historical flow backfill remain unfinished. Global mock holdings cover US and India only. No new production acquisition changes. This is a development build, not a validated production release.
+
+Tests: `python -m pytest frontend/test_terminal.py -q`. Streamlit and PyArrow were unavailable in build environment; browser interactions and published adapter not live tested. No changes to remote repository or database.

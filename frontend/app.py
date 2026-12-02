@@ -1,77 +1,80 @@
 import os
+import numpy as np
 import pandas as pd
 import streamlit as st
-import plotly.express as px
 import plotly.graph_objects as go
-st.set_page_config(page_title='Market Rotation Intelligence',layout='wide')
-st.title('Market Rotation Intelligence')
+from plotly.subplots import make_subplots
 from data import Reader
-import time, psutil
-@st.cache_resource
+from terminal_data import BENCH,mock,published
+from terminal_charts import style,metrics,graph,rotation,correlation,GREEN,RED,BLUE
+st.set_page_config(page_title='Global Intelligence Terminal',layout='wide')
+st.markdown('<style>.block-container{padding-top:1.5rem} [data-testid="stMetric"]{background:#161B22;border:1px solid #30363D;border-radius:8px;padding:12px} </style>',unsafe_allow_html=True)
+st.title('Global Intelligence Terminal')
+@st.cache_resource(max_entries=1)
+def demo(scope):return mock(scope)
+@st.cache_resource(max_entries=1)
 def reader(repo,token,local):return Reader(repo,token,local)
-def secret(key,default):
-    try:return st.secrets.get(key,default)
-    except FileNotFoundError:return default
-r=reader(os.getenv('DASHBOARD_REPO',secret('DASHBOARD_REPO','knclanil/Fundamental_us')),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''))
-try:ref,m=r.manifest()
-except RuntimeError as exc:
-    st.error('No published dashboard generation available.')
-    st.info(str(exc))
-    st.caption('Check the global workflow dashboard publication report and dashboard-data branch. No database reset is needed.')
-    st.stop()
-if r.warning:st.warning(r.warning)
-st.caption('Published '+m['published_at']+' | '+m['generation'][:12])
-page=st.sidebar.radio('Page',['Market overview','Country rotation','Asset rotation','Sector rotation','Factor rotation','Institutional flows','Volatility','Intermarket','Market regime','Rotation lifecycle','Historical validation','ETF holdings','Weighted fundamentals','Market breadth','Data health'])
-extras={'Institutional flows':'flows','Volatility':'volatility','Intermarket':'intermarket','Market regime':'regime','Historical validation':'validation','ETF holdings':'holdings','Weighted fundamentals':'weighted','Market breadth':'breadth'}
-if page in extras:
-    name=extras[page]
-    if name not in m.get('intelligence',[]):st.warning('No published observations for this module.');st.stop()
-    z=r.read(ref,m,'intelligence/'+name+'.parquet')
-    for col in ('scope','ticker','category','pair','portfolio_id','horizon'):
-        if col in z and z[col].nunique()>1:
-            choice=st.selectbox(col,['All']+sorted(z[col].dropna().unique().tolist()));z=z if choice=='All' else z[z[col]==choice]
-    st.dataframe(z,hide_index=True)
-    if name=='validation':st.caption('Retrospective transition events; configured universe, overlapping observations, not point-in-time backtest.')
-    st.stop()
-if page=='Rotation lifecycle':
-    z=r.read(ref,m,'overview.parquet');st.dataframe(z[[c for c in ['scope','category','ticker','date','lifecycle','score'] if c in z]],hide_index=True);st.stop()
-if page=='Data health':
-    st.dataframe(m['groups']);st.dataframe(m.get('coverage',[]));st.json({'process_rss_MiB':psutil.Process().memory_info().rss/1024**2,'cached_MiB':r.size/1024**2,'cache_hits':r.hits,'cache_misses':r.misses});st.stop()
-if page=='Market overview':
-    d=r.read(ref,m,'overview.parquet');st.dataframe(d[['scope','category','ticker','date','score','intermediate_quadrant']].sort_values('score',ascending=False),hide_index=True);st.stop()
-cat=page.split()[0].lower();groups=[g for g in m['groups'] if g['category']==cat]
-scope=st.sidebar.selectbox('Market',['Global'] if cat=='country' else ['Global','USA','India'])
-g=next((g for g in groups if g['scope']==scope),None)
-if g is None:
-    st.warning('No published observations for this market/category. See Data health for exclusions.')
-    st.stop()
-base=f'{scope}/{cat}'
-h=st.sidebar.selectbox('Horizon',['intermediate','tactical','strategic']); trail=st.sidebar.selectbox('Weekly trail',[4,8,12,26],index=2)
-day=pd.Timestamp(st.sidebar.date_input('Observation date',pd.Timestamp(g['last']).date(),min_value=pd.Timestamp(g['first']).date(),max_value=pd.Timestamp(g['last']).date()))
-if day.date()==pd.Timestamp(g['last']).date():latest=r.read(ref,m,base+'/current.parquet')
+def secret(k,d):
+    try:return st.secrets.get(k,d)
+    except FileNotFoundError:return d
+mode=st.sidebar.radio('Data source',['Published','Synthetic demonstration'])
+a,b,c=st.columns(3);scope=a.selectbox('Universe',['Global','USA','India'],format_func=lambda x:{'Global':'Global All','USA':'USA 3,000 target','India':'India 750 target'}[x]);window=b.selectbox('Lookback',['1W','1M','3M','YTD','1Y'],index=2);benchmark=c.selectbox('Benchmark',list(BENCH.values()) if mode!='Published' else [BENCH[scope]],index=list(BENCH).index(scope) if mode!='Published' else 0)
+m={};r=None
+if mode=='Published':
+    try:
+        r=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest();p,nodes,edges,holdings,caps,volumes=published(r,ref,m,scope)
+    except Exception as e:st.error('Published data unavailable: '+str(e));st.stop()
+    st.caption('Published snapshot • '+m['published_at']+' • native return bases; cross-currency comparisons not normalized')
+    if r.warning:st.warning(r.warning)
 else:
-    z=r.read(ref,m,f'{base}/daily-{day.year}.parquet');z=z[z.date<=day]
-    if z.empty:st.info('No observations in selected year before date');st.stop()
-    latest=z.sort_values('date').groupby('ticker').tail(1).copy()
-a=r.read(ref,m,base+'/weekly.parquet');a=a[a.date<=day]
-st.caption(f"Benchmark: {latest.benchmark.iloc[0]} | {', '.join(sorted(latest.return_basis.unique()))} | {latest.date.max().date()} | {len(latest)}/{g['instruments']} instruments")
-cols=['ticker','label','date','return_basis','return_1m','return_3m','return_6m','return_1y',h+'_rs',h+'_rm','score','score_change',h+'_quadrant','trend']
-if 'asset_class' in latest:cols.insert(2,'asset_class')
-if scope=="India" and cat=="asset":st.info("Nifty 500 price-index benchmark. Total-return, spot and futures series have different return bases; comparisons are not like-for-like investment returns.")
-if latest.date.nunique()>1:st.warning('Instruments have different last observation dates; stale rows are not current signals.')
-st.dataframe(latest[cols].sort_values('score',ascending=False),hide_index=True,use_container_width=True)
-st.download_button('Export current ranking',latest.to_csv(index=False),'rotation.csv')
-left,right=st.columns(2)
+    st.warning('SYNTHETIC DEMONSTRATION — all observations and relationships are simulated, not investment data.');p,nodes,edges,holdings,caps,volumes=demo(scope)
+ret,alpha=metrics(p,benchmark,window); ranked=alpha[[k for k in nodes if nodes[k] not in ('Benchmark','Holding')]].dropna().sort_values();keys=ranked.index.tolist();daily=p.pct_change(fill_method=None)
+if not keys:st.warning('No eligible exposure returns for this window.');st.stop()
+cols=st.columns(4);cols[0].metric(benchmark,f'{ret[benchmark]:+.2%}',f'Ann. vol {daily[benchmark].tail(252).std()*np.sqrt(252):.1%}');cols[1].metric('Leader • '+ranked.index[-1],f'{ranked.iloc[-1]:+.2%}');cols[2].metric('Laggard • '+ranked.index[0],f'{ranked.iloc[0]:+.2%}')
+if holdings:
+    hp=p[holdings];above=(hp>hp.rolling(200).mean()).mean(axis=1);cols[3].metric('Above 200-DMA',f'{above.iloc[-1]:.1%}',f'{len(holdings):,} holdings')
+else:cols[3].metric('Holding breadth','Unavailable')
+left,right=st.columns([55,45]); options=['Overview']+sorted(nodes)
 with left:
-    fig=go.Figure()
-    for t in latest.ticker:
-        z=a[a.ticker==t].sort_values('date').set_index('date').resample('W-FRI').last().dropna(subset=[h+'_rs',h+'_rm']).tail(trail)
-        fig.add_trace(go.Scatter(x=z[h+'_rs'],y=z[h+'_rm'],mode='lines+markers',name=t,text=z.index.strftime('%Y-%m-%d')))
-    fig.add_vline(x=100);fig.add_hline(y=100);fig.update_layout(title='RRG-style rotation trails',xaxis_title='Relative strength',yaxis_title='Relative momentum');st.plotly_chart(fig,use_container_width=True)
+    statekey='node_'+scope+'_'+mode
+    def clicked():
+        ev=st.session_state.get('network_'+scope+'_'+mode,{}); pts=ev.get('selection',{}).get('points',[])
+        if pts and pts[0].get('customdata') in nodes:st.session_state[statekey]=pts[0]['customdata']
+    selected=st.selectbox('Find / inspect node',options,key=statekey);selected=None if selected=='Overview' else selected
+    event=st.plotly_chart(graph(nodes,edges,alpha,selected),use_container_width=True,on_select=clicked,selection_mode='points',key='network_'+scope+'_'+mode)
+    points=event.selection.points
+    if points and points[0].get('customdata') in nodes and points[0]['customdata']!=selected:
+        st.caption('Clicked: '+points[0]['customdata']+' — choose this node in inspector to expand its neighborhood.')
+    if selected:st.write({'node':selected,'tier':nodes[selected],'return':float(ret[selected]),'excess':float(alpha[selected]),'relationships':sum(selected in e for e in edges)})
+    st.caption('Progressive disclosure: up to 80 connected holdings. Published mode shows benchmark links only until relational data is published.')
 with right:
-    z=latest.set_index('ticker')[['return_1m','return_3m','return_6m','return_1y']]*100
-    st.plotly_chart(px.imshow(z,aspect='auto',color_continuous_scale='RdYlGn',color_continuous_midpoint=0,title='Absolute returns (%)'),use_container_width=True)
-z=a.pivot(index='ticker',columns='date',values='rank').T.resample('W-FRI').last().tail(52).T
-st.plotly_chart(px.imshow(z,aspect='auto',title='Weekly leadership rank history',color_continuous_scale='RdYlGn_r'),use_container_width=True)
-t=st.selectbox('Instrument detail',sorted(latest.ticker.unique()));z=a[a.ticker==t];st.plotly_chart(px.line(z,x='date',y=['price','ma50','ma200'],title=t+' absolute trend'),use_container_width=True);st.plotly_chart(px.line(z,x='date',y='relative_line',title='Relative wealth line'),use_container_width=True)
-st.subheader('Recent transitions');st.dataframe(a[a.event.fillna('').ne('')].sort_values('date',ascending=False)[['date','ticker','event']].head(50),hide_index=True)
+    tab=st.radio('Analytics',['Rotation & Leadership','Breadth & Sentiment','Macro, FX & Risk'],horizontal=True,label_visibility='collapsed')
+    chosen=list(dict.fromkeys(([selected] if selected and selected!=benchmark else [])+keys[-6:]+keys[:4]))
+    def show(f):st.plotly_chart(f,use_container_width=True)
+    if tab=='Rotation & Leadership':
+        show(rotation(p,benchmark,chosen));z=ranked.iloc[np.unique(np.r_[0:min(8,len(ranked)),max(0,len(ranked)-8):len(ranked)])];show(style(go.Figure(go.Bar(x=z*100,y=z.index,orientation='h',marker_color=[GREEN if x>0 else RED for x in z])),'Excess return (%)'))
+        quilt=pd.DataFrame({w:metrics(p,benchmark,w)[0][chosen]*100 for w in ['1W','1M','3M','YTD','1Y']});show(style(go.Figure(go.Heatmap(z=quilt.values,x=quilt.columns,y=quilt.index,colorscale='RdYlGn',zmid=0)),'Return quilt (%)'))
+    elif tab=='Breadth & Sentiment':
+        if holdings:
+            f=make_subplots(rows=2,cols=1,shared_xaxes=True);f.add_scatter(x=p.index,y=(hp>hp.rolling(50).mean()).mean(axis=1)*100,name='50 DMA',row=1,col=1);f.add_scatter(x=p.index,y=above*100,name='200 DMA',row=1,col=1);hr=daily[holdings];eq=(1+hr.mean(axis=1).fillna(0)).cumprod();cw=(1+hr.mul(pd.Series(caps)/sum(caps.values())).sum(axis=1)).cumprod();f.add_scatter(x=p.index,y=eq/cw,name='Equal / fixed cap weight',row=2,col=1);show(style(f,'Participation • synthetic fixed weights'))
+            z=pd.Series(volumes);sample=ret[holdings].abs().nlargest(150).index;show(style(go.Figure(go.Scatter(x=ret[sample]*100,y=z[sample],text=sample,mode='markers',marker=dict(size=7,color=ret[sample],colorscale='RdYlGn'))),'Relative volume • synthetic, not institutional trades'))
+        else:st.info('Holding-level price and volume histories not published.')
+        for name in ['flows','volatility','breadth']:
+            if name in m.get('intelligence',[]):
+                z=r.read(ref,m,'intelligence/'+name+'.parquet');st.subheader(name.title());st.dataframe(z.tail(100),hide_index=True)
+        st.caption('PCR deferred. VIX term structure requires compatible published series.')
+    else:
+        n=30 if st.radio('Correlation window',['30-Day','1-Year'],horizontal=True)=='30-Day' else 252;show(correlation(p,chosen,n))
+        x=daily[chosen];bb=daily[benchmark];up=x[bb>0].mean()/bb[bb>0].mean()*100;down=x[bb<0].mean()/bb[bb<0].mean()*100;f=go.Figure(go.Scatter(x=down,y=up,text=chosen,mode='markers+text',textposition='top center'));f.add_vline(x=100);f.add_hline(y=100);f.update_xaxes(title='Downside capture (%)');f.update_yaxes(title='Upside capture (%)');show(style(f,'Daily arithmetic capture'))
+        k=selected or benchmark;s=p[k].dropna();dd=s/s.cummax()-1;dr=s.pct_change().dropna();tail=dr[dr<=dr.quantile(.05)];show(style(go.Figure(go.Scatter(x=dd.index,y=dd*100,fill='tozeroy',line_color=RED)),f'{k} drawdown • daily 95% CVaR {tail.mean():.2%}'))
+        if 'intermarket' in m.get('intelligence',[]):
+            z=r.read(ref,m,'intelligence/intermarket.parquet');z=z[z.scope==scope];f=go.Figure()
+            for k,g in z.groupby('pair'):f.add_scatter(x=g.date,y=g.ratio/g.ratio.iloc[0]*100,name=k)
+            show(style(f,'Published intermarket ratios • rebased'))
+        st.caption('FX comparison unavailable without aligned currency conversion series.')
+if m:
+    with st.expander('Published data health and supplemental analytics'):
+        st.dataframe(pd.DataFrame(m['groups']));st.dataframe(pd.DataFrame(m.get('coverage',[])))
+        for name in ['validation','holdings','weighted','regime']:
+            if name in m.get('intelligence',[]):
+                if st.checkbox('Load '+name):st.dataframe(r.read(ref,m,'intelligence/'+name+'.parquet'),hide_index=True)
