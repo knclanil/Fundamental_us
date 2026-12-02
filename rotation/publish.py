@@ -79,6 +79,7 @@ def build(source, destination):
     if coverage.exists():
         manifest['coverage']=json.loads(coverage.read_text())
         manifest['generation']=hashlib.sha256((manifest['generation']+json.dumps(manifest['coverage'],sort_keys=True)).encode()).hexdigest()
+    manifest['independent_prices']=bool('independent_prices' in d and d.independent_prices.eq(True).all())
     manifest['intelligence']=extras
     manifest['generation']=hashlib.sha256(json.dumps(files,sort_keys=True).encode()+manifest['generation'].encode()).hexdigest()
     (destination/'manifest.json').write_text(json.dumps(manifest,indent=2))

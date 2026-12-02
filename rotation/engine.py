@@ -5,9 +5,14 @@ HORIZONS={'tactical':(21,5),'intermediate':(63,21),'strategic':(252,63)}
 BENCHMARKS={'Global':'ACWI','USA':'VTI','India':'NIFTY_500'}
 PERIODS={'1d':1,'1w':5,'1m':21,'3m':63,'6m':126,'1y':252,'3y':756,'5y':1260}
 
-def calculate(price, benchmark):
-    x=pd.concat([price.rename('price'),benchmark.rename('benchmark_price')],axis=1,join='inner').sort_index().dropna()
-    x=x[(x>0).all(axis=1)].copy()
+def calculate(price, benchmark, independent=False):
+    x=pd.concat([price.rename('price'),benchmark.rename('benchmark_price')],axis=1,join='outer' if independent else 'inner').sort_index()
+    if independent:
+        x=x[x.price.notna() & (x.price>0)].copy()
+        x.loc[x.benchmark_price<=0,'benchmark_price']=np.nan
+    else:
+        x=x.dropna()
+    if not independent: x=x[(x>0).all(axis=1)].copy()
     if x.index.has_duplicates: raise ValueError('Duplicate dates')
     p=x.price; r=p/x.benchmark_price; x['relative_line']=r
     for label,n in PERIODS.items():

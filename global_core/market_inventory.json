@@ -22,15 +22,17 @@
     "UAE": "United Arab Emirates"
   },
   "asset": {
-    "VT": "Equities \u00b7 Global",
-    "BNDX": "International Bonds",
-    "IEF": "Government Bonds \u00b7 US",
-    "LQD": "Investment Grade Credit",
-    "HYG": "High Yield Credit",
+    "VT": "Global Equities",
+    "BNDX": "International Bonds excluding USA \u2014 USD Hedged",
+    "IEF": "US 7\u201310 Year Treasury Bonds",
+    "LQD": "US Dollar Investment Grade Corporate Bonds",
+    "HYG": "US Dollar High Yield Corporate Bonds",
     "GLD": "Gold",
-    "DBC": "Commodities",
-    "REET": "Real Estate",
-    "BIL": "Cash / Treasury Bills"
+    "DBC": "Diversified Commodity Futures",
+    "REET": "Global Listed Real Estate",
+    "BIL": "US Short-Term Treasury Bills",
+    "BNDW": "Global Aggregate Bonds \u2014 USD Hedged",
+    "SLV": "Silver"
   },
   "sector": {
     "IXN": "Technology",
@@ -42,15 +44,16 @@
     "EXI": "Industrials",
     "MXI": "Materials",
     "JXI": "Utilities",
-    "IXP": "Communication Services"
+    "IXP": "Communication Services",
+    "REET": "Global Listed Real Estate (REIT proxy)"
   },
   "factor": {
     "IVLU": "International Value (ex-US)",
-    "IWFG": "Growth",
-    "IMTM": "Momentum",
-    "IQLT": "Quality",
-    "ACWV": "Minimum Volatility",
-    "ISZE": "Size",
-    "IDV": "Dividend Yield"
+    "IWFG": "US Large Cap Growth",
+    "IMTM": "International Momentum excluding USA",
+    "IQLT": "International Quality excluding USA",
+    "ACWV": "Global Minimum Volatility",
+    "ISZE": "International Size Factor (availability unverified)",
+    "IDV": "International Dividend Yield excluding USA"
   }
 }
