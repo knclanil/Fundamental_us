@@ -1,80 +1,158 @@
+"""Hybrid institutional terminal. Only the selected workspace is rendered."""
 import os
 import numpy as np
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 from data import Reader
 from terminal_data import BENCH,mock,published
-from terminal_charts import style,metrics,graph,rotation,correlation,GREEN,RED,BLUE
-st.set_page_config(page_title='Global Intelligence Terminal',layout='wide')
-st.markdown('<style>.block-container{padding-top:1.5rem} [data-testid="stMetric"]{background:#161B22;border:1px solid #30363D;border-radius:8px;padding:12px} </style>',unsafe_allow_html=True)
-st.title('Global Intelligence Terminal')
+from terminal_charts import style,metrics,graph,rotation,correlation,GREEN,RED
+from hybrid import WINDOWS, exposure_ranking, breadth, capture, drawdown, latest_regime
+
+st.set_page_config(page_title='Global Intelligence | 3.1',layout='wide')
+st.markdown('''<style>.block-container{padding-top:1.6rem;max-width:1800px} [data-testid="stMetric"]{background:#161B22;border:1px solid #30363D;border-radius:6px;padding:14px} [data-testid="stSidebar"]{background:#0B0F14} h1,h2,h3{letter-spacing:-.025em} </style>''',unsafe_allow_html=True)
 @st.cache_resource(max_entries=1)
-def demo(scope):return mock(scope)
+def demo(scope): return mock(scope)
 @st.cache_resource(max_entries=1)
-def reader(repo,token,local):return Reader(repo,token,local)
+def reader(repo,token,local): return Reader(repo,token,local)
 def secret(k,d):
     try:return st.secrets.get(k,d)
     except FileNotFoundError:return d
+
+def show(f):st.plotly_chart(f,use_container_width=True)
+def table(d):st.dataframe(d,hide_index=True,use_container_width=True)
+def pct(x):return f'{x:+.2%}' if pd.notna(x) else 'N/A'
+
+st.sidebar.title('◈ Intelligence')
+page=st.sidebar.radio('Workspace',['Overview','Rotation','Relationships','Fundamentals','Macro & Sentiment','Risk & Validation','Data Health'])
 mode=st.sidebar.radio('Data source',['Published','Synthetic demonstration'])
-a,b,c=st.columns(3);scope=a.selectbox('Universe',['Global','USA','India'],format_func=lambda x:{'Global':'Global All','USA':'USA 3,000 target','India':'India 750 target'}[x]);window=b.selectbox('Lookback',['1W','1M','3M','YTD','1Y'],index=2);benchmark=c.selectbox('Benchmark',list(BENCH.values()) if mode!='Published' else [BENCH[scope]],index=list(BENCH).index(scope) if mode!='Published' else 0)
-m={};r=None
+st.sidebar.caption('Institutional Research Edition · 3.1')
+st.title(page)
+a,b,c=st.columns([2,2,2]);scope=a.selectbox('Universe',list(BENCH),key='scope');window=b.selectbox('Lookback',list(WINDOWS),index=3,key='window');benchmark=c.selectbox('Benchmark',[BENCH[scope]],key='benchmark_'+scope)
+m={};r=None;ref=None
 if mode=='Published':
     try:
-        r=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest();p,nodes,edges,holdings,caps,volumes=published(r,ref,m,scope)
-    except Exception as e:st.error('Published data unavailable: '+str(e));st.stop()
-    st.caption('Published snapshot • '+m['published_at']+' • native return bases; cross-currency comparisons not normalized')
+        r=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest()
+    except Exception as e:st.error(str(e));st.stop()
+    st.caption('PUBLISHED • '+m['published_at']+' • native currency / return bases')
     if r.warning:st.warning(r.warning)
-else:
-    st.warning('SYNTHETIC DEMONSTRATION — all observations and relationships are simulated, not investment data.');p,nodes,edges,holdings,caps,volumes=demo(scope)
-ret,alpha=metrics(p,benchmark,window); ranked=alpha[[k for k in nodes if nodes[k] not in ('Benchmark','Holding')]].dropna().sort_values();keys=ranked.index.tolist();daily=p.pct_change(fill_method=None)
-if not keys:st.warning('No eligible exposure returns for this window.');st.stop()
-cols=st.columns(4);cols[0].metric(benchmark,f'{ret[benchmark]:+.2%}',f'Ann. vol {daily[benchmark].tail(252).std()*np.sqrt(252):.1%}');cols[1].metric('Leader • '+ranked.index[-1],f'{ranked.iloc[-1]:+.2%}');cols[2].metric('Laggard • '+ranked.index[0],f'{ranked.iloc[0]:+.2%}')
-if holdings:
-    hp=p[holdings];above=(hp>hp.rolling(200).mean()).mean(axis=1);cols[3].metric('Above 200-DMA',f'{above.iloc[-1]:.1%}',f'{len(holdings):,} holdings')
-else:cols[3].metric('Holding breadth','Unavailable')
-left,right=st.columns([55,45]); options=['Overview']+sorted(nodes)
-with left:
-    statekey='node_'+scope+'_'+mode
-    def clicked():
-        ev=st.session_state.get('network_'+scope+'_'+mode,{}); pts=ev.get('selection',{}).get('points',[])
-        if pts and pts[0].get('customdata') in nodes:st.session_state[statekey]=pts[0]['customdata']
-    selected=st.selectbox('Find / inspect node',options,key=statekey);selected=None if selected=='Overview' else selected
-    event=st.plotly_chart(graph(nodes,edges,alpha,selected),use_container_width=True,on_select=clicked,selection_mode='points',key='network_'+scope+'_'+mode)
-    points=event.selection.points
-    if points and points[0].get('customdata') in nodes and points[0]['customdata']!=selected:
-        st.caption('Clicked: '+points[0]['customdata']+' — choose this node in inspector to expand its neighborhood.')
-    if selected:st.write({'node':selected,'tier':nodes[selected],'return':float(ret[selected]),'excess':float(alpha[selected]),'relationships':sum(selected in e for e in edges)})
-    st.caption('Progressive disclosure: up to 80 connected holdings. Published mode shows benchmark links only until relational data is published.')
-with right:
-    tab=st.radio('Analytics',['Rotation & Leadership','Breadth & Sentiment','Macro, FX & Risk'],horizontal=True,label_visibility='collapsed')
-    chosen=list(dict.fromkeys(([selected] if selected and selected!=benchmark else [])+keys[-6:]+keys[:4]))
-    def show(f):st.plotly_chart(f,use_container_width=True)
-    if tab=='Rotation & Leadership':
-        show(rotation(p,benchmark,chosen));z=ranked.iloc[np.unique(np.r_[0:min(8,len(ranked)),max(0,len(ranked)-8):len(ranked)])];show(style(go.Figure(go.Bar(x=z*100,y=z.index,orientation='h',marker_color=[GREEN if x>0 else RED for x in z])),'Excess return (%)'))
-        quilt=pd.DataFrame({w:metrics(p,benchmark,w)[0][chosen]*100 for w in ['1W','1M','3M','YTD','1Y']});show(style(go.Figure(go.Heatmap(z=quilt.values,x=quilt.columns,y=quilt.index,colorscale='RdYlGn',zmid=0)),'Return quilt (%)'))
-    elif tab=='Breadth & Sentiment':
+else:st.warning('SYNTHETIC DEMONSTRATION — simulated observations, not investment data.')
+
+def extra(name):
+    path='intelligence/'+name+'.parquet'
+    if r and path in m.get('files',{}):
+        try:return r.read(ref,m,path)
+        except Exception:st.warning(name+' snapshot could not be read.')
+    return pd.DataFrame()
+
+def load(s):return published(r,ref,m,s) if r else demo(s)
+
+if page=='Data Health':
+    if m:
+        st.subheader('Publication and coverage');table(pd.DataFrame(m['groups']));table(pd.DataFrame(m.get('coverage',[])));st.json({'generation':m['generation'],'published_at':m['published_at'],'snapshot_MiB':round(sum(x['bytes'] for x in m['files'].values())/1024**2,2),'cache_MiB':round(r.size/1024**2,2),'cache_hits':r.hits,'cache_misses':r.misses});table(pd.DataFrame([{'file':k,'bytes':v['bytes']} for k,v in m['files'].items()]))
+    else:st.info('Demo universe: 3,000 US and 750 India synthetic holdings. No live acquisition status.')
+    st.stop()
+if page=='Fundamentals':
+    st.caption('Global financial coverage is restricted to mapped USA and India companies.')
+    choice=st.radio('Research',['ETF Holdings','Weighted fundamentals','Company screener','Company research','Industry'],horizontal=True)
+    if choice in ['ETF Holdings','Weighted fundamentals']:
+        d=extra('holdings' if choice=='ETF Holdings' else 'weighted')
+        if d.empty:st.info('No published dataset for this view.')
+        else:
+            st.caption('Published source scope: global mapped holdings / USA weighted fundamentals; not a complete domestic universe.')
+            if choice=='ETF Holdings' and scope!='Global' and 'company_region' in d:d=d[d.company_region.eq(scope)]
+            if choice=='Weighted fundamentals' and scope!='USA':st.info('Weighted fundamentals currently published for USA only.')
+            else:
+                q=st.text_input('Search rows');table(d[d.astype(str).apply(lambda s:s.str.contains(q,case=False,regex=False)).any(axis=1)] if q else d)
+    else:st.info('Company-level financial histories, integrated scores and industry marts are not yet published. No synthetic financial statements are substituted.')
+    st.stop()
+try:p,nodes,edges,holdings,caps,volumes=load(scope)
+except Exception as e:st.error('Scope data unavailable: '+str(e));st.stop()
+ret,alpha=metrics(p,benchmark,window);ranked=exposure_ranking(nodes,alpha);keys=ranked.index.tolist();daily=p.pct_change(fill_method=None)
+if not keys:st.warning('No eligible exposure returns for this window.')
+chosen=keys[-6:]+[k for k in keys[:4] if k not in keys[-6:]]
+if page=='Overview':
+    regimes=extra('regime');st.subheader('Market pulse');cols=st.columns(3);rows=[]
+    for col,s in zip(cols,BENCH):
+        try:
+            pp,nn,ee,hh,cc,vv=(p,nodes,edges,holdings,caps,volumes) if s==scope else load(s);rr,aa=metrics(pp,BENCH[s],window);col.metric(s+' · '+BENCH[s],pct(rr[BENCH[s]]));col.caption('Regime: '+latest_regime(regimes,s));col.caption('As of '+str(pp[BENCH[s]].last_valid_index())[:10]);
+            for k in nn:
+                if nn[k]=='Asset':rows.append({'market':s,'asset':k,'return':rr[k]*100})
+            del pp,nn,ee,hh,cc,vv
+        except Exception:col.metric(s,'N/A')
+    if rows:
+        d=pd.DataFrame(rows).pivot(index='asset',columns='market',values='return').reindex(columns=list(BENCH));show(style(go.Figure(go.Heatmap(z=d.values,x=d.columns,y=d.index,zmid=0,colorscale='RdYlGn',hoverongaps=False)),'Cross-market asset returns (%) · native basis').update_layout(height=min(950,max(340,len(d)*18))))
+    a,b=st.columns(2)
+    with a:st.subheader('Relative leaders');table(ranked.tail(10).sort_values(ascending=False).rename('Excess return').apply(pct).reset_index(names='Instrument'))
+    with b:st.subheader('Relative laggards');table(ranked.head(10).rename('Excess return').apply(pct).reset_index(names='Instrument'))
+    st.caption('Return leaders/laggards are not lifecycle transition signals.')
+    z=extra('volatility');f=extra('flows');cols=st.columns(3)
+    for col,t in zip(cols[:2],['^VIX','^INDIAVIX']):
+        g=z[z.ticker.eq(t)].sort_values('date') if 'ticker' in z else pd.DataFrame();col.metric(t, f'{g.level.iloc[-1]:.2f}' if not g.empty else 'N/A');
+    cols[2].metric('India FII/FPI net',f'{f[f.category.eq("FII/FPI")].sort_values("trading_date").net.iloc[-1]:,.0f} cr' if not f.empty and f.category.eq('FII/FPI').any() else 'N/A')
+elif page=='Rotation':
+    category=st.radio('Exposure',['All','Country','Asset','Sector','Factor','Holding'],horizontal=True);ranked=exposure_ranking(nodes,alpha,category);keys=ranked.index.tolist();chosen=list(dict.fromkeys(keys[-6:]+keys[:4]));horizon=st.radio('Model',['Tactical','Intermediate','Strategic'],index=1,horizontal=True)
+    if not chosen:st.info('No eligible observations in this category.');st.stop()
+    a,b=st.columns([3,2]);
+    with a:show(rotation(p,benchmark,chosen,horizon))
+    with b:show(style(go.Figure(go.Bar(x=ranked[chosen]*100,y=chosen,orientation='h',marker_color=[GREEN if ranked[k]>0 else RED for k in chosen])),'Excess return (%)'))
+    q=pd.DataFrame({w:metrics(p,benchmark,w)[0][chosen]*100 for w in WINDOWS});show(style(go.Figure(go.Heatmap(z=q.values,x=q.columns,y=q.index,zmid=0,colorscale='RdYlGn')),'Return quilt (%)'))
+    table(ranked.sort_values(ascending=False).rename('Excess return').apply(pct).reset_index(names='Instrument'))
+    if r:
+        d=r.read(ref,m,'overview.parquet');d=d[d.scope.eq(scope)];cols=[x for x in ['ticker','category','date','lifecycle','intermediate_quadrant','intermediate_rs','intermediate_rm'] if x in d];st.subheader('Published lifecycle and rotation');table(d[cols])
+elif page=='Relationships':
+    a,b=st.columns([3,1]);statekey='node_'+scope+'_'+mode;network='network_'+scope+'_'+mode
+    with a:
+        def clicked():
+            pts=st.session_state.get(network,{}).get('selection',{}).get('points',[])
+            if pts and pts[0].get('customdata') in nodes:st.session_state[statekey]=pts[0]['customdata']
+        selected=st.selectbox('Search / inspect', ['Overview']+sorted(nodes),key=statekey);selected=None if selected=='Overview' else selected
+        st.plotly_chart(graph(nodes,edges,alpha,selected),use_container_width=True,on_select=clicked,selection_mode='points',key=network)
+    with b:
+        st.subheader('Node inspector')
+        if selected:
+            st.metric(selected,pct(ret[selected]),pct(alpha[selected])+' excess');st.caption(nodes[selected]);neighbors=sorted({v if u==selected else u for u,v in edges if selected in (u,v)});st.write(f'{len(neighbors):,} connections');table(pd.DataFrame({'Related node':neighbors,'Tier':[nodes[k] for k in neighbors]}))
+        else:st.info('Select a node to inspect its connections.')
+    st.caption('Progressive disclosure: up to 80 related holdings. Published network contains benchmark links only; full relationships are demo-only.')
+elif page=='Macro & Sentiment':
+    a,b=st.columns(2)
+    with a:
+        z=extra('intermarket');z=z[z.scope.eq(scope)] if 'scope' in z else z
+        if z.empty:st.info('Intermarket ratios unavailable.')
+        else:
+            f=go.Figure()
+            for k,g in z.sort_values('date').groupby('pair'):f.add_scatter(x=g.date,y=g.ratio/g.ratio.iloc[0]*100,name=k)
+            show(style(f,'Intermarket ratios · rebased'))
+    with b:
+        z=extra('volatility');z=z[z.scope.eq(scope)] if 'scope' in z and scope!='Global' else z
+        if z.empty:st.info('Volatility series unavailable.')
+        else:
+            f=go.Figure()
+            for k,g in z.sort_values('date').groupby('ticker'):f.add_scatter(x=g.date,y=g.level,name=k)
+            show(style(f,'Volatility levels'));table(z.sort_values('date').groupby('ticker').tail(1))
+    a,b=st.columns(2)
+    with a:
+        z=extra('flows') if scope in ('Global','India') else pd.DataFrame()
+        if z.empty:st.info('India institutional flows unavailable for this view.')
+        else:
+            f=go.Figure()
+            for k,g in z.sort_values('trading_date').groupby('category'):f.add_bar(x=g.trading_date,y=g.net,name=k)
+            show(style(f,'India institutional net flows · INR crore'))
+    with b:
         if holdings:
-            f=make_subplots(rows=2,cols=1,shared_xaxes=True);f.add_scatter(x=p.index,y=(hp>hp.rolling(50).mean()).mean(axis=1)*100,name='50 DMA',row=1,col=1);f.add_scatter(x=p.index,y=above*100,name='200 DMA',row=1,col=1);hr=daily[holdings];eq=(1+hr.mean(axis=1).fillna(0)).cumprod();cw=(1+hr.mul(pd.Series(caps)/sum(caps.values())).sum(axis=1)).cumprod();f.add_scatter(x=p.index,y=eq/cw,name='Equal / fixed cap weight',row=2,col=1);show(style(f,'Participation • synthetic fixed weights'))
-            z=pd.Series(volumes);sample=ret[holdings].abs().nlargest(150).index;show(style(go.Figure(go.Scatter(x=ret[sample]*100,y=z[sample],text=sample,mode='markers',marker=dict(size=7,color=ret[sample],colorscale='RdYlGn'))),'Relative volume • synthetic, not institutional trades'))
-        else:st.info('Holding-level price and volume histories not published.')
-        for name in ['flows','volatility','breadth']:
-            if name in m.get('intelligence',[]):
-                z=r.read(ref,m,'intelligence/'+name+'.parquet');st.subheader(name.title());st.dataframe(z.tail(100),hide_index=True)
-        st.caption('PCR deferred. VIX term structure requires compatible published series.')
-    else:
-        n=30 if st.radio('Correlation window',['30-Day','1-Year'],horizontal=True)=='30-Day' else 252;show(correlation(p,chosen,n))
-        x=daily[chosen];bb=daily[benchmark];up=x[bb>0].mean()/bb[bb>0].mean()*100;down=x[bb<0].mean()/bb[bb<0].mean()*100;f=go.Figure(go.Scatter(x=down,y=up,text=chosen,mode='markers+text',textposition='top center'));f.add_vline(x=100);f.add_hline(y=100);f.update_xaxes(title='Downside capture (%)');f.update_yaxes(title='Upside capture (%)');show(style(f,'Daily arithmetic capture'))
-        k=selected or benchmark;s=p[k].dropna();dd=s/s.cummax()-1;dr=s.pct_change().dropna();tail=dr[dr<=dr.quantile(.05)];show(style(go.Figure(go.Scatter(x=dd.index,y=dd*100,fill='tozeroy',line_color=RED)),f'{k} drawdown • daily 95% CVaR {tail.mean():.2%}'))
-        if 'intermarket' in m.get('intelligence',[]):
-            z=r.read(ref,m,'intelligence/intermarket.parquet');z=z[z.scope==scope];f=go.Figure()
-            for k,g in z.groupby('pair'):f.add_scatter(x=g.date,y=g.ratio/g.ratio.iloc[0]*100,name=k)
-            show(style(f,'Published intermarket ratios • rebased'))
-        st.caption('FX comparison unavailable without aligned currency conversion series.')
-if m:
-    with st.expander('Published data health and supplemental analytics'):
-        st.dataframe(pd.DataFrame(m['groups']));st.dataframe(pd.DataFrame(m.get('coverage',[])))
-        for name in ['validation','holdings','weighted','regime']:
-            if name in m.get('intelligence',[]):
-                if st.checkbox('Load '+name):st.dataframe(r.read(ref,m,'intelligence/'+name+'.parquet'),hide_index=True)
+            z=breadth(p[holdings]);f=go.Figure()
+            for k in z:f.add_scatter(x=z.index,y=z[k]*100,name=k)
+            show(style(f,'Holding participation (%) · synthetic'))
+        else:
+            z=extra('breadth') if scope=='USA' else pd.DataFrame();st.caption('Published USA ETF constituent breadth (not full universe).');table(z) if not z.empty else st.info('Holding breadth unavailable.')
+    st.caption('FX conversion and volatility term structure are not yet implemented; PCR deferred.')
+elif page=='Risk & Validation':
+    if not chosen:st.info('No eligible exposure history.');st.stop()
+    n=30 if st.radio('Correlation window',['30-Day','1-Year'],horizontal=True)=='30-Day' else 252;a,b=st.columns(2)
+    with a:show(correlation(p,chosen,n))
+    with b:
+        z=capture(daily,benchmark,chosen);f=go.Figure(go.Scatter(x=z.down,y=z.up,text=z.index,mode='markers+text',textposition='top center'));f.add_vline(x=100);f.add_hline(y=100);f.update_xaxes(title='Downside capture (%)');f.update_yaxes(title='Upside capture (%)');show(style(f,'Daily arithmetic capture'))
+    k=st.selectbox('Drawdown instrument',[benchmark]+keys);dd,cvar=drawdown(p[k]);show(style(go.Figure(go.Scatter(x=dd.index,y=dd*100,fill='tozeroy',line_color=RED)),f'{k} · drawdown · daily 95% CVaR {pct(cvar)}'))
+    z=extra('validation');z=z[z.scope.eq(scope)] if 'scope' in z else z
+    if z.empty:st.info('Historical signal validation unavailable.')
+    else:st.caption('Historical configured universe; not point-in-time or survivorship-bias-free.');table(z.groupby(['lifecycle','horizon']).forward_return.agg(['count','median','mean']).reset_index())

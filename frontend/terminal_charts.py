@@ -8,7 +8,9 @@ def style(f,title):
     f.update_layout(template='plotly_dark',paper_bgcolor='#161B22',plot_bgcolor='#161B22',title=title,margin=dict(l=35,r=15,t=45,b=35),height=340,font=dict(size=11),legend=dict(orientation='h'));return f
 
 def metrics(p,b,w):
-    start=p.index.searchsorted(pd.Timestamp(p.index[-1].year,1,1))-1 if w=='YTD' else max(0,len(p)-1-{'1W':5,'1M':21,'3M':63,'1Y':252}[w]);start=max(0,start)
+    from hybrid import WINDOWS
+    n=WINDOWS[w]; start=p.index.searchsorted(pd.Timestamp(p.index[-1].year,1,1))-1 if n is None else len(p)-1-n
+    if start<0:return pd.Series(np.nan,index=p.columns),pd.Series(np.nan,index=p.columns)
     r=p.iloc[-1]/p.iloc[start]-1;return r,r-r[b]
 
 def graph(nodes,edges,alpha,selected):
@@ -30,8 +32,8 @@ def graph(nodes,edges,alpha,selected):
         f.add_scatter(x=[pos[k][0] for k in ks],y=[pos[k][1] for k in ks],mode='markers',name=kind,customdata=ks,text=ks,hovertemplate='%{text}<extra></extra>',marker=dict(symbol=symbol,size=15 if kind!='Holding' else 8,color=[BLUE if kind=='Benchmark' else GREEN if alpha.get(k,0)>0 else RED if alpha.get(k,0)<0 else '#8B949E' for k in ks],opacity=[1 if not selected or k in active else .15 for k in ks]))
     style(f,'Relational exposure network');f.update_layout(height=690,clickmode='event+select',xaxis=dict(visible=False),yaxis=dict(visible=False));return f
 
-def rotation(p,b,keys):
-    rel=p[keys].div(p[b],axis=0);rs=100*rel/rel.shift(63);rm=100*rs/rs.shift(21);f=go.Figure()
+def rotation(p,b,keys,horizon="Intermediate"):
+    n,m={"Tactical":(21,5),"Intermediate":(63,21),"Strategic":(252,63)}[horizon];rel=p[keys].div(p[b],axis=0);rs=100*rel/rel.shift(n);rm=100*rs/rs.shift(m);f=go.Figure()
     for k in keys:
         x=rs[k].resample('W-FRI').last().tail(6);y=rm[k].reindex(rs.index).resample('W-FRI').last().tail(6);f.add_scatter(x=x,y=y,mode='lines+markers',name=k,marker=dict(size=[4,5,6,7,8,11][-len(x):]))
     f.add_vline(x=100);f.add_hline(y=100);f.update_xaxes(title='RS-Ratio');f.update_yaxes(title='RS-Momentum');return style(f,'Relative rotation • 5-week trail')
