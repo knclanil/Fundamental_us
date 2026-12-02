@@ -52,7 +52,7 @@ def build(source, destination):
         p=z.pivot_table(index='date',columns='ticker',values='price',aggfunc='last') if 'price' in z else pd.DataFrame(index=pd.DatetimeIndex(z.date.unique()))
         p[b]=z.groupby('date').benchmark_price.first() if 'benchmark_price' in z else np.nan
         for region,country in [('usa','United States'),('india','India')]:
-            if scope!=region.title() and not(scope=='Global' and region=='usa'):continue
+            if scope!=({'usa':'USA','india':'India'}[region]) and not(scope=='Global' and region=='usa'):continue
             q=read_kg(region+'_holding_prices')
             if q.empty:continue
             q['date']=pd.to_datetime(q.date);h=nd[(nd.node_type=='Holding') & (nd.country==country)]
@@ -62,14 +62,14 @@ def build(source, destination):
         for row in nd.itertuples():
             key=row.node_id if row.node_id in p else row.proxy
             for horizon,(n,m) in HORIZONS.items():
-                rs=rm=np.nan;status='Unavailable'
+                rs=rm=period_return=np.nan;status='Unavailable'
                 if key in p:
                     pair=p[[key,b]].dropna() if key!=b else p[[b,b]].dropna();pair=pair[(pair>0).all(axis=1)]
                     if len(pair)>n+m and pair.index[-1]==p[b].last_valid_index():
-                        rel=pair.iloc[:,0]/pair.iloc[:,1];strength=100*rel/rel.shift(n);rs=strength.iloc[-1];rm=100*rs/strength.iloc[-1-m]
+                        period_return=pair.iloc[-1,0]/pair.iloc[-1-n,0]-1;rel=pair.iloc[:,0]/pair.iloc[:,1];strength=100*rel/rel.shift(n);rs=strength.iloc[-1];rm=100*rs/strength.iloc[-1-m]
                         if np.isfinite([rs,rm]).all():status=('Leading' if rm>=100 else 'Weakening') if rs>=100 else ('Improving' if rm>=100 else 'Lagging')
                 if row.node_id==b:status='Benchmark'
-                rotations.append(dict(scope=scope,node_id=row.node_id,horizon=horizon,RS=rs,RM=rm,Rotation=status,method='Current-member equal-weight backcast' if key.startswith(('Sector ·','Factor ·')) and key in p else 'Price proxy / holding price' if key in p else 'Unavailable'))
+                rotations.append(dict(scope=scope,node_id=row.node_id,horizon=horizon,RS=rs,RM=rm,period_return=period_return,Rotation=status,method='Current-member equal-weight backcast' if key.startswith(('Sector ·','Factor ·')) and key in p else 'Price proxy / holding price' if key in p else 'Unavailable'))
     for i,name in enumerate(('relationship_nodes','relationship_edges','fact_membership','relationship_coverage')):
         write('intelligence/'+name+'.parquet',pd.concat([x[i] for x in stars],ignore_index=True));extras.append(name)
     write('intelligence/kg_rotation.parquet',pd.DataFrame(rotations));extras.append('kg_rotation')

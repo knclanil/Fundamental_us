@@ -11,8 +11,8 @@ from knowledge_graph_render import network, rotation_metrics, enrich_memberships
 from wiki import render_wiki, help_topic
 from hybrid import WINDOWS, exposure_ranking, breadth, capture, drawdown, latest_regime
 
-st.set_page_config(page_title='Global Intelligence | 3.4',layout='wide')
-st.markdown('''<style>.block-container{padding-top:1.6rem;max-width:1800px} [data-testid="stMetric"]{background:#161B22;border:1px solid #30363D;border-radius:6px;padding:14px} [data-testid="stSidebar"]{background:#0B0F14} h1,h2,h3{letter-spacing:-.025em} </style>''',unsafe_allow_html=True)
+st.set_page_config(page_title='Global Intelligence | 3.5',layout='wide')
+st.markdown('''<style>.block-container{padding-top:1.6rem;max-width:1800px} [data-testid="stMetric"]{background:#182536;border:1px solid #344459;border-radius:6px;padding:14px} [data-testid="stSidebar"]{background:#111C2C} h1,h2,h3{letter-spacing:-.025em} </style>''',unsafe_allow_html=True)
 @st.cache_resource(max_entries=1)
 def demo(scope): return mock(scope)
 @st.cache_resource(max_entries=1)
@@ -28,7 +28,7 @@ def pct(x):return f'{x:+.2%}' if pd.notna(x) else 'N/A'
 st.sidebar.title('◈ Intelligence')
 page=st.sidebar.radio('Workspace',['Overview','Rotation','Relationships','Fundamentals','Macro & Sentiment','Risk & Validation','Data Health','Wiki & Methodology'])
 mode=st.sidebar.radio('Data source',['Published','Synthetic demonstration'])
-st.sidebar.caption('Institutional Research Edition · 3.4')
+st.sidebar.caption('Research Terminal · 3.5')
 st.title(page)
 if page=='Wiki & Methodology':
     render_wiki();st.stop()
@@ -92,52 +92,25 @@ if page in ('Overview','Relationships'):
             labels=dict(zip(nd.node_id,nd.display_name));st.warning('Legacy snapshot: republish to enable domestic memberships and consolidated rotation.')
     else:
         nodes['Global universe']='Global';edges.update(tuple(sorted(('Global universe',k))) for k in nodes if k!='Global universe')
-    cols=st.columns(4);cols[0].metric('Benchmark return',pct(ret[benchmark]));cols[1].metric('Market regime',latest_regime(extra('regime'),scope));cols[2].metric('Network nodes',f'{len(nodes):,}');cols[3].metric('Relationships',f'{len(edges):,}')
-    st.subheader('Relationship Intelligence')
-    periods={'1W':'Ultra Short-Term','1M':'Tactical','3M':'Intermediate','6M':'Positional','12M':'Strategic'}
-    period=st.radio('Rotation horizon',list(periods),index=2,horizontal=True,key='network_horizon');horizon=periods[period]
-    rot=rotation_metrics(p,benchmark,horizon)
+    from research import render
+    from knowledge import HORIZONS as PERIODS
+    period=st.radio('Rotation horizon',list(PERIODS),index=2,horizontal=True,key='network_horizon')
     published_rot=extra('kg_rotation')
-    if not published_rot.empty:
-        published_rot=published_rot[published_rot.scope.eq(scope)]
-        rot=published_rot[published_rot.horizon.eq(period)].set_index('node_id')
-    elif r:st.warning('Knowledge graph rotation unavailable: republish version 3.4.')
-    statekey='node32_'+scope+'_'+mode; chartkey='graph32_'+scope+'_'+mode
-    def clicked():
-        pts=st.session_state.get(chartkey,{}).get('selection',{}).get('points',[])
-        if pts and isinstance(pts[0].get('customdata'),str) and pts[0]['customdata'] in nodes:st.session_state[statekey]=pts[0]['customdata']
-    selected=st.selectbox('Search / focus any node',['Overview']+sorted(nodes,key=lambda k:(list(COLORS).index(rot.loc[k,'Rotation']) if k in rot.index else 5,labels.get(k,k))),format_func=lambda k:labels.get(k,k),key=statekey);selected=None if selected=='Overview' else selected
-    a,b=st.columns(2)
-    depth=a.slider('Neighborhood depth',1,3,1);limit=b.select_slider('Holdings per page',[20,40,60,80],value=40)
-    layers=st.multiselect('Visible layers',TIERS,default=TIERS);quadrants=st.multiselect('Rotation colors',list(COLORS),default=list(COLORS))
-    _,active,total=visible_network(nodes,edges,selected,depth,0,limit)
-    offset=(st.number_input('Holding page',min_value=1,max_value=max(1,(total+limit-1)//limit),value=1,step=1)-1)*limit
-    st.markdown(' · '.join(f'<span style="color:{v}">● {k}</span>' for k,v in COLORS.items()),unsafe_allow_html=True)
-    st.plotly_chart(network(nodes,edges,rot,selected=selected,depth=depth,offset=offset,limit=limit,layers=layers,quadrants=quadrants,labels=labels),use_container_width=True,on_select=clicked,selection_mode='points',key=chartkey)
-    st.caption(f'{total:,} holdings in current neighborhood before filters. Memberships combine reported fund holdings and domestic sources. Derived rotation uses current-member backcasts, not historical membership reconstruction. Gray nodes lack comparable prices.')
-    a,b=st.columns([2,1])
-    with a:
-        if selected in p and selected!=benchmark:show(rotation(p,benchmark,[selected],horizon))
-        elif selected:st.info('No independent comparable rotation history for this node.')
-    with b:
-        st.subheader('Node inspector')
-        if selected:
-            st.metric(labels.get(selected,selected),pct(ret.get(selected,np.nan)),pct(alpha.get(selected,np.nan))+' excess');st.caption(nodes[selected]);
-            if selected in rot.index:
-                st.write(rot.loc[selected].to_dict())
-                if not published_rot.empty:table(published_rot[published_rot.node_id.eq(selected)][['horizon','RS','RM','Rotation','method']])
-                elif selected in p:table(pd.DataFrame([{'Horizon':h,**rotation_metrics(p[[benchmark,selected]] if selected!=benchmark else p[[benchmark]],benchmark,h).loc[selected].to_dict()} for h in HORIZONS]))
-            neighbors=sorted({v if u==selected else u for u,v in edges if selected in (u,v)});table(pd.DataFrame({'Related node':[labels.get(k,k) for k in neighbors],'Tier':[nodes[k] for k in neighbors]}))
-        else:st.info('Select a node to inspect its connections.')
-    help_topic('Relationships')
+    if not published_rot.empty:published_rot=published_rot[published_rot.scope.eq(scope)]
+    else:
+        periods=['Ultra Short-Term','Tactical','Intermediate','Positional','Strategic']
+        published_rot=pd.concat([rotation_metrics(p,benchmark,h).rename_axis('node_id').reset_index().assign(horizon=k) for k,h in zip(PERIODS,periods)],ignore_index=True)
+        if r:st.warning('Legacy rotation snapshot: republish for holding-derived metrics.')
+    render(st,nodes,edges,labels,published_rot,scope,benchmark,period)
+    st.caption('Memberships reflect available source snapshots. Historical current-member backcasts are not point-in-time reconstructions.')
 elif page=='Rotation':
     help_topic(page)
-    category=st.radio('Exposure',['All','Country','Asset','Sector','Factor','Holding'],horizontal=True);ranked=exposure_ranking(nodes,alpha,category);keys=ranked.index.tolist();chosen=list(dict.fromkeys(keys[-6:]+keys[:4]));horizon=st.radio('Model',list(HORIZONS),index=2,horizontal=True)
+    category=st.radio('Exposure',['All','Country','Asset','Sector','Factor','Holding'],horizontal=True);ranked=exposure_ranking(nodes,alpha,category);keys=ranked.index.tolist();chosen=keys if category=='Country' else list(dict.fromkeys(keys[-6:]+keys[:4]));horizon=st.radio('Model',list(HORIZONS),index=2,horizontal=True)
     if not chosen:st.info('No eligible observations in this category.');st.stop()
     a,b=st.columns([3,2]);
     with a:show(rotation(p,benchmark,chosen,horizon))
     with b:show(style(go.Figure(go.Bar(x=ranked[chosen]*100,y=chosen,orientation='h',marker_color=[GREEN if ranked[k]>0 else RED for k in chosen])),'Excess return (%)'))
-    q=pd.DataFrame({w:metrics(p,benchmark,w)[0][chosen]*100 for w in WINDOWS});show(style(go.Figure(go.Heatmap(z=q.values,x=q.columns,y=q.index,zmid=0,colorscale='RdYlGn')),'Return quilt (%)'))
+    q=pd.DataFrame({w:metrics(p,benchmark,w)[0][chosen]*100 for w in ['1W','1M','3M','6M','1Y']});from research import names; q.index=[names(nodes,{})[k] for k in q.index];f=style(go.Figure(go.Heatmap(z=q.values,x=q.columns,y=q.index,zmid=0,colorscale=[[0,'#A65E70'],[.5,'#263549'],[1,'#4D9D89']],text=q.round(1).fillna('').astype(str).values,texttemplate='%{text}',colorbar=dict(title='%'))),'Return quilt · cumulative return (%)');f.update_layout(height=max(380,32*len(q)+100));show(f)
     table(ranked.sort_values(ascending=False).rename('Excess return').apply(pct).reset_index(names='Instrument'))
     if r:
         d=r.read(ref,m,'overview.parquet');d=d[d.scope.eq(scope)];cols=[x for x in ['ticker','category','date','lifecycle','intermediate_quadrant','intermediate_rs','intermediate_rm'] if x in d];st.subheader('Published lifecycle and rotation');table(d[cols])
@@ -177,10 +150,13 @@ elif page=='Macro & Sentiment':
 elif page=='Risk & Validation':
     help_topic(page)
     if not chosen:st.info('No eligible exposure history.');st.stop()
+    st.markdown('**How to read this page:** Correlation measures diversification, capture measures participation in rising and falling markets, and drawdown measures loss from a previous peak. Historical validation describes observed outcomes, not forecasts.')
     n=30 if st.radio('Correlation window',['30-Day','1-Year'],horizontal=True)=='30-Day' else 252;a,b=st.columns(2)
-    with a:show(correlation(p,chosen,n))
+    with a:
+        show(correlation(p,chosen,n));st.caption('Near +1: move together. Near 0: weak linear relationship. Near −1: move oppositely.')
     with b:
         z=capture(daily,benchmark,chosen);f=go.Figure(go.Scatter(x=z.down,y=z.up,text=z.index,mode='markers+text',textposition='top center'));f.add_vline(x=100);f.add_hline(y=100);f.update_xaxes(title='Downside capture (%)');f.update_yaxes(title='Upside capture (%)');show(style(f,'Daily arithmetic capture'))
+    st.caption('Capture: upside above 100 means stronger average gains on benchmark up days; downside below 100 means smaller average losses on benchmark down days.')
     k=st.selectbox('Drawdown instrument',[benchmark]+keys);dd,cvar=drawdown(p[k]);show(style(go.Figure(go.Scatter(x=dd.index,y=dd*100,fill='tozeroy',line_color=RED)),f'{k} · drawdown · daily 95% CVaR {pct(cvar)}'))
     z=extra('validation');z=z[z.scope.eq(scope)] if 'scope' in z else z
     if z.empty:st.info('Historical signal validation unavailable.')

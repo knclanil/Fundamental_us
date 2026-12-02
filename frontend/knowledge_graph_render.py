@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 from itertools import combinations
 from terminal_charts import style
 from star import HORIZONS
-COLORS={'Leading':'#10B981','Improving':'#3B82F6','Weakening':'#F59E0B','Lagging':'#EF4444','Benchmark':'#8B5CF6','Unavailable':'#6B7280'}
+COLORS={'Leading':'#69B9A0','Improving':'#83A9D9','Weakening':'#D6B477','Lagging':'#D38E95','Benchmark':'#B3A0D8','Unavailable':'#8995A5'}
 TIERS=['Global','Benchmark','Country','Asset','Sector','Holding','Factor']
 
 def rotation_metrics(p,b,horizon):

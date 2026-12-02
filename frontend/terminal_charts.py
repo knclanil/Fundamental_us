@@ -5,7 +5,7 @@ from scipy.cluster.hierarchy import linkage,leaves_list
 from scipy.spatial.distance import squareform
 GREEN='#10B981';RED='#EF4444';BLUE='#58A6FF'
 def style(f,title):
-    f.update_layout(template='plotly_dark',paper_bgcolor='#161B22',plot_bgcolor='#161B22',title=title,margin=dict(l=35,r=15,t=45,b=35),height=340,font=dict(size=11),legend=dict(orientation='h'));return f
+    f.update_layout(template='plotly_dark',paper_bgcolor='#182536',plot_bgcolor='#182536',title=title,margin=dict(l=35,r=15,t=45,b=35),height=340,font=dict(size=13,color="#DCE6F2"),legend=dict(orientation='h'));return f
 
 def metrics(p,b,w):
     from hybrid import WINDOWS
