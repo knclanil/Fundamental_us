@@ -4,9 +4,9 @@ import pandas as pd
 import plotly.graph_objects as go
 from itertools import combinations
 from terminal_charts import style
-HORIZONS={'Tactical':(21,5),'Intermediate':(63,21),'Strategic':(252,63)}
+from star import HORIZONS
 COLORS={'Leading':'#10B981','Weakening':'#F59E0B','Lagging':'#EF4444','Improving':'#3B82F6','Unavailable':'#6B7280','Benchmark':'#A78BFA'}
-TIERS=['Benchmark','Country','Asset','Sector','Holding','Factor']
+TIERS=['Global','Benchmark','Country','Asset','Sector','Holding','Factor']
 
 def rotation_metrics(p,b,horizon):
     n,m=HORIZONS[horizon]; out={}
@@ -53,7 +53,7 @@ def network(nodes,edges,rot,selected=None,depth=1,offset=0,limit=60,layers=TIERS
     visible,active,total=visible_network(nodes,edges,selected,depth,offset,limit)
     def q(k):return rot.loc[k,'Rotation'] if k in rot.index else 'Benchmark' if nodes[k]=='Benchmark' else 'Unavailable'
     visible={k for k in visible if nodes[k] in layers and (quadrants is None or q(k) in quadrants or k==selected)}
-    pos={};f=go.Figure();symbols=['diamond','hexagon','square','circle','circle','triangle-up']
+    pos={};f=go.Figure();symbols=['diamond','diamond','hexagon','square','circle','circle','triangle-up']
     for i,t in enumerate(TIERS):
         ks=sorted(k for k in visible if nodes[k]==t)
         for j,k in enumerate(ks):pos[k]=(i,1-(j+.5)/len(ks))
@@ -67,4 +67,4 @@ def network(nodes,edges,rot,selected=None,depth=1,offset=0,limit=60,layers=TIERS
         ks=[k for k in pos if nodes[k]==t]
         if not ks:continue
         f.add_scatter(x=[pos[k][0] for k in ks],y=[pos[k][1] for k in ks],mode='markers+text' if len(ks)<=25 else 'markers',text=ks,textposition='middle right',customdata=ks,name=t,hovertext=[f'{k} · {q(k)}' for k in ks],hovertemplate='%{hovertext}<extra></extra>',marker=dict(symbol=symbol,size=13 if t!='Holding' else 9,color=[COLORS[q(k)] for k in ks],opacity=[1 if not selected or k in active else .15 for k in ks],line=dict(color=['#FBBF24' if k==selected else COLORS[q(k)] for k in ks],width=[3 if k==selected else 0 for k in ks])))
-    style(f,'Relationship intelligence');f.update_layout(height=720,clickmode='event+select',xaxis=dict(tickvals=list(range(6)),ticktext=TIERS,range=[-.25,6],showgrid=False,zeroline=False),yaxis=dict(visible=False,range=[0,1]),showlegend=False);return f
+    style(f,'Relationship intelligence');f.update_layout(height=720,clickmode='event+select',xaxis=dict(tickvals=list(range(len(TIERS))),ticktext=TIERS,range=[-.25,len(TIERS)],showgrid=False,zeroline=False),yaxis=dict(visible=False,range=[0,1]),showlegend=False);return f

@@ -33,7 +33,8 @@ def graph(nodes,edges,alpha,selected):
     style(f,'Relational exposure network');f.update_layout(height=690,clickmode='event+select',xaxis=dict(visible=False),yaxis=dict(visible=False));return f
 
 def rotation(p,b,keys,horizon="Intermediate"):
-    n,m={"Tactical":(21,5),"Intermediate":(63,21),"Strategic":(252,63)}[horizon];rel=p[keys].div(p[b],axis=0);rs=100*rel/rel.shift(n);rm=100*rs/rs.shift(m);f=go.Figure()
+    from star import HORIZONS
+    n,m=HORIZONS[horizon];rel=p[keys].div(p[b],axis=0);rs=100*rel/rel.shift(n);rm=100*rs/rs.shift(m);f=go.Figure()
     for k in keys:
         x=rs[k].resample('W-FRI').last().tail(6);y=rm[k].reindex(rs.index).resample('W-FRI').last().tail(6);f.add_scatter(x=x,y=y,mode='lines+markers',name=k,marker=dict(size=[4,5,6,7,8,11][-len(x):]))
     f.add_vline(x=100);f.add_hline(y=100);f.update_xaxes(title='RS-Ratio');f.update_yaxes(title='RS-Momentum');return style(f,'Relative rotation • 5-week trail')

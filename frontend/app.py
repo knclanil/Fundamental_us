@@ -11,7 +11,7 @@ from relationship import network, rotation_metrics, enrich_memberships, visible_
 from wiki import render_wiki, help_topic
 from hybrid import WINDOWS, exposure_ranking, breadth, capture, drawdown, latest_regime
 
-st.set_page_config(page_title='Global Intelligence | 3.2',layout='wide')
+st.set_page_config(page_title='Global Intelligence | 3.3',layout='wide')
 st.markdown('''<style>.block-container{padding-top:1.6rem;max-width:1800px} [data-testid="stMetric"]{background:#161B22;border:1px solid #30363D;border-radius:6px;padding:14px} [data-testid="stSidebar"]{background:#0B0F14} h1,h2,h3{letter-spacing:-.025em} </style>''',unsafe_allow_html=True)
 @st.cache_resource(max_entries=1)
 def demo(scope): return mock(scope)
@@ -28,7 +28,7 @@ def pct(x):return f'{x:+.2%}' if pd.notna(x) else 'N/A'
 st.sidebar.title('◈ Intelligence')
 page=st.sidebar.radio('Workspace',['Overview','Rotation','Relationships','Fundamentals','Macro & Sentiment','Risk & Validation','Data Health','Wiki & Methodology'])
 mode=st.sidebar.radio('Data source',['Published','Synthetic demonstration'])
-st.sidebar.caption('Institutional Research Edition · 3.2')
+st.sidebar.caption('Institutional Research Edition · 3.3')
 st.title(page)
 if page=='Wiki & Methodology':
     render_wiki();st.stop()
@@ -54,7 +54,7 @@ def load(s):return published(r,ref,m,s) if r else demo(s)
 if page=='Data Health':
     help_topic(page)
     if m:
-        st.subheader('Publication and coverage');table(pd.DataFrame(m['groups']));table(pd.DataFrame(m.get('coverage',[])));st.json({'generation':m['generation'],'published_at':m['published_at'],'snapshot_MiB':round(sum(x['bytes'] for x in m['files'].values())/1024**2,2),'cache_MiB':round(r.size/1024**2,2),'cache_hits':r.hits,'cache_misses':r.misses});table(pd.DataFrame([{'file':k,'bytes':v['bytes']} for k,v in m['files'].items()]))
+        st.subheader('Relationship coverage');table(extra('relationship_coverage'));st.subheader('Publication and coverage');table(pd.DataFrame(m['groups']));table(pd.DataFrame(m.get('coverage',[])));st.json({'generation':m['generation'],'published_at':m['published_at'],'snapshot_MiB':round(sum(x['bytes'] for x in m['files'].values())/1024**2,2),'cache_MiB':round(r.size/1024**2,2),'cache_hits':r.hits,'cache_misses':r.misses});table(pd.DataFrame([{'file':k,'bytes':v['bytes']} for k,v in m['files'].items()]))
     else:st.info('Demo universe: 3,000 US and 750 India synthetic holdings. No live acquisition status.')
     st.stop()
 if page=='Fundamentals':
@@ -78,10 +78,21 @@ ret,alpha=metrics(p,benchmark,window);ranked=exposure_ranking(nodes,alpha);keys=
 if not keys:st.warning('No eligible exposure returns for this window.')
 chosen=keys[-6:]+[k for k in keys[:4] if k not in keys[-6:]]
 if page in ('Overview','Relationships'):
-    if r:nodes,edges=enrich_memberships(nodes,edges,extra('holdings'),scope)
+    if r:
+        nd,ed=extra('relationship_nodes'),extra('relationship_edges')
+        if not nd.empty and not ed.empty:
+            nd=nd[nd.scope.eq(scope)];ed=ed[ed.scope.eq(scope)]
+            nodes=dict(zip(nd.node_id,nd.node_type));edges=set(zip(ed.source_id,ed.target_id))
+        else:
+            from star import build_star
+            nd,ed,_,_=build_star(pd.DataFrame([{'ticker':k,'category':v} for k,v in nodes.items()]),extra('holdings'),scope)
+            nodes=dict(zip(nd.node_id,nd.node_type));edges=set(zip(ed.source_id,ed.target_id))
+            st.warning('Legacy snapshot: republish to enable all-fund relationship coverage.')
+    else:
+        nodes['Global universe']='Global';edges.update(tuple(sorted(('Global universe',k))) for k in nodes if k!='Global universe')
     cols=st.columns(4);cols[0].metric('Benchmark return',pct(ret[benchmark]));cols[1].metric('Market regime',latest_regime(extra('regime'),scope));cols[2].metric('Network nodes',f'{len(nodes):,}');cols[3].metric('Relationships',f'{len(edges):,}')
     st.subheader('Relationship Intelligence')
-    horizon=st.radio('Rotation horizon',list(HORIZONS),index=1,horizontal=True,key='network_horizon')
+    horizon=st.radio('Rotation horizon',list(HORIZONS),index=2,horizontal=True,key='network_horizon')
     rot=rotation_metrics(p,benchmark,horizon)
     statekey='node32_'+scope+'_'+mode; chartkey='graph32_'+scope+'_'+mode
     def clicked():
@@ -104,13 +115,15 @@ if page in ('Overview','Relationships'):
         st.subheader('Node inspector')
         if selected:
             st.metric(selected,pct(ret.get(selected,np.nan)),pct(alpha.get(selected,np.nan))+' excess');st.caption(nodes[selected]);
-            if selected in rot.index:st.write(rot.loc[selected].to_dict())
+            if selected in rot.index:
+                st.write(rot.loc[selected].to_dict())
+                table(pd.DataFrame([{'Horizon':h,**rotation_metrics(p[[benchmark,selected]] if selected!=benchmark else p[[benchmark]],benchmark,h).loc[selected].to_dict()} for h in HORIZONS]))
             neighbors=sorted({v if u==selected else u for u,v in edges if selected in (u,v)});table(pd.DataFrame({'Related node':neighbors,'Tier':[nodes[k] for k in neighbors]}))
         else:st.info('Select a node to inspect its connections.')
     help_topic('Relationships')
 elif page=='Rotation':
     help_topic(page)
-    category=st.radio('Exposure',['All','Country','Asset','Sector','Factor','Holding'],horizontal=True);ranked=exposure_ranking(nodes,alpha,category);keys=ranked.index.tolist();chosen=list(dict.fromkeys(keys[-6:]+keys[:4]));horizon=st.radio('Model',['Tactical','Intermediate','Strategic'],index=1,horizontal=True)
+    category=st.radio('Exposure',['All','Country','Asset','Sector','Factor','Holding'],horizontal=True);ranked=exposure_ranking(nodes,alpha,category);keys=ranked.index.tolist();chosen=list(dict.fromkeys(keys[-6:]+keys[:4]));horizon=st.radio('Model',list(HORIZONS),index=2,horizontal=True)
     if not chosen:st.info('No eligible observations in this category.');st.stop()
     a,b=st.columns([3,2]);
     with a:show(rotation(p,benchmark,chosen,horizon))

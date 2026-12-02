@@ -31,6 +31,13 @@ def build(source, destination):
     for p in sorted(source.parent.glob('v30_*.csv.gz')):
         name=p.name.removeprefix('v30_').removesuffix('.csv.gz')
         write('intelligence/'+name+'.parquet',pd.read_csv(p));extras.append(name)
+    from frontend.star import build_star
+    hp=source.parent/'v30_star_holdings.csv.gz'
+    if not hp.exists():hp=source.parent/'v30_holdings.csv.gz'
+    holdings=pd.read_csv(hp,dtype={'portfolio_id':str,'ticker':str}) if hp.exists() else pd.DataFrame()
+    stars=[build_star(d[d.scope.eq(scope)][['ticker','category']].drop_duplicates(),holdings,scope) for scope in ('Global','USA','India')]
+    for i,name in enumerate(('relationship_nodes','relationship_edges','fact_membership','relationship_coverage')):
+        write('intelligence/'+name+'.parquet',pd.concat([x[i] for x in stars],ignore_index=True));extras.append(name)
     if sum(v['bytes'] for v in files.values())>100*1024**2:raise ValueError('Snapshot exceeds 100 MiB')
     manifest={'schema':1,'generation':hashlib.sha256(d.to_csv(index=False).encode()).hexdigest(),'published_at':pd.Timestamp.now(tz='UTC').isoformat(),'groups':groups,'files':files}
     coverage=source.parent/'rotation_coverage_v20.json'
