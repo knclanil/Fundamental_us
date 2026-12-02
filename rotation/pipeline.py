@@ -20,7 +20,7 @@ def run(store):
     from .v30 import ETF,enrich,supplemental
     extra=us[us.ticker.isin(ETF)].copy()
     extra["label"]=extra.ticker;extra["asset_class"]=extra.ticker.map(ETF);extra["currency"]="INR";extra["price_type"]="ETF";extra["index_category"]="";extra["adjusted"]=extra.price;extra["source"]="YAHOO"
-    assets=pd.concat([assets,extra],ignore_index=True)
+    assets=pd.concat([assets,extra[~extra.ticker.isin(assets.loc[assets.adjusted.notna(),'ticker'])]],ignore_index=True)
     metadata={}; exclusions=[]
     for t,z in assets.groupby('ticker'):
         row=z.iloc[0];status,basis=eligibility(row)
@@ -32,9 +32,9 @@ def run(store):
         if row.price_type in ('ETF','ETF_PRICE'):
             assets.loc[z.index,'price']=z.adjusted
     def series(data,t):
-        a=data[(data.ticker==t)&data.date.notna()&data.price.notna()]; return pd.Series(a.price.astype(float).values,index=pd.to_datetime(a.date),dtype=float)
+        a=data[(data.ticker==t)&data.date.notna()&data.price.notna()].copy(); a['date']=pd.to_datetime(a.date); a=a.drop_duplicates('date',keep='first'); return pd.Series(a.price.astype(float).values,index=a.date,dtype=float)
     output=[]; coverage=exclusions
-    for scope,cat,t,label in registry:
+    for (scope,cat,t),label in {(s,c,t):l for s,c,t,l in registry}.items():
         data=ind if scope=='India' else us; b=series(data,BENCHMARKS[scope]); p=series(assets if scope=='India' and cat=='asset' else data,t)
         x=calculate(p,b,independent=True)
         asset_class,basis=metadata.get(t,('','INR price index')) if scope=='India' and cat=='asset' else ('','INR price index' if scope=='India' else 'USD adjusted price')

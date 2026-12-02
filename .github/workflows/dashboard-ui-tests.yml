@@ -1,0 +1,16 @@
+name: Dashboard UI regression
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  navigation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r frontend/requirements.txt pytest
+      - run: python -m pytest -q frontend/test_dashboard_navigation.py rotation/test_leadership.py rotation/test_engine.py rotation/test_india_assets.py

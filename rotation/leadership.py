@@ -14,6 +14,8 @@ def returns(prices, end):
                     if len(s)>1:row[k]=s.iloc[-1]/s.iloc[-2]-1
                     continue
                 target=pd.Timestamp(end.year-1,12,31) if k=='YTD' else end-offset
+                if k in ('1M','3M','6M','1Y','3Y','5Y') and end.is_month_end:
+                    target=target+pd.offsets.MonthEnd(0)
                 prior=s.loc[:target]
                 if len(prior) and target-prior.index[-1]<=pd.Timedelta(days=7):row[k]=s.iloc[-1]/prior.iloc[-1]-1
         result[ticker]=row
