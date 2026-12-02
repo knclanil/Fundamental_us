@@ -21,3 +21,11 @@ def test_views_preserve_scope():
     assert 'ind_current_dm_ticker' in views['global_holdings_mapped']
     assert 'v52_dm_instrument' in views['global_holdings_mapped']
     assert 'usa_mapped_weight_pct' in views['global_holdings_mapping_coverage']
+
+
+def test_mapping_aggregates_reference_input_not_output_alias():
+    class Store: dataset='project.dataset'
+    sql=dict(definitions(Store(),{'tables':{}}))['global_holdings_mapped']
+    assert sql.count('MIN(src.company_id) company_id') == 2
+    assert sql.count('HAVING COUNT(DISTINCT src.company_id)=1') == 2
+    assert 'COUNT(DISTINCT company_id)' not in sql

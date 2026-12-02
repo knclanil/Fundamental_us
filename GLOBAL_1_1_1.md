@@ -1,0 +1,2 @@
+# 1.1.1 SQL hotfix
+Qualify input company_id in both identity CTEs to avoid BigQuery resolving HAVING against the aggregate output alias. MIN is deterministic and the distinct-count guard excludes ambiguous identities. Add failed-view name to exception diagnostics. No migration or schema reset. ISZE and IWVL remain unresolved provider symbols; existing acquisition catches their errors and retries on later runs. No unverified substitute is used. Live BigQuery validation pending.

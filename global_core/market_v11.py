@@ -30,8 +30,8 @@ def definitions(store, state):
     yield 'global_holdings_current', f'''SELECT h.*,e.category,e.fund_name FROM {ref('ft_etf_holdings')} h
       JOIN (SELECT portfolio_id,as_of,checksum FROM {ref('ft_etf_holdings_snapshot')} QUALIFY ROW_NUMBER() OVER(PARTITION BY portfolio_id ORDER BY as_of DESC,retrieved_at DESC,checksum DESC)=1) s USING(portfolio_id,as_of,checksum)
       JOIN {ref('dm_etf')} e USING(portfolio_id) WHERE STARTS_WITH(e.category,'global_')'''
-    yield 'global_holdings_mapped', f'''WITH us AS (SELECT REPLACE(UPPER(ticker),'.','-') ticker,ANY_VALUE(company_id) company_id FROM {ref('v52_dm_instrument')} GROUP BY 1 HAVING COUNT(DISTINCT company_id)=1),
-      ind AS (SELECT REGEXP_REPLACE(UPPER(ticker),r'\\.(NS|BO)$','') ticker,ANY_VALUE(company_id) company_id FROM {ref('ind_current_dm_ticker')} GROUP BY 1 HAVING COUNT(DISTINCT company_id)=1)
+    yield 'global_holdings_mapped', f'''WITH us AS (SELECT REPLACE(UPPER(src.ticker),'.','-') ticker,MIN(src.company_id) company_id FROM {ref('v52_dm_instrument')} src GROUP BY 1 HAVING COUNT(DISTINCT src.company_id)=1),
+      ind AS (SELECT REGEXP_REPLACE(UPPER(src.ticker),r'\\.(NS|BO)$','') ticker,MIN(src.company_id) company_id FROM {ref('ind_current_dm_ticker')} src GROUP BY 1 HAVING COUNT(DISTINCT src.company_id)=1)
       SELECT h.*,CASE WHEN u.company_id IS NOT NULL THEN 'USA' WHEN i.company_id IS NOT NULL THEN 'INDIA' END company_region,
       COALESCE(u.company_id,i.company_id) company_id,
       CASE WHEN UPPER(h.asset_class)!='EQUITY' THEN 'NON_EQUITY' WHEN u.company_id IS NOT NULL OR i.company_id IS NOT NULL THEN 'PROVISIONAL_TICKER_MATCH' WHEN h.location IN ('United States','India') THEN 'UNRESOLVED' ELSE 'OUT_OF_SCOPE' END mapping_status
@@ -43,4 +43,8 @@ def definitions(store, state):
 def publish_views(store):
     warehouse=Warehouse(); state=warehouse.manifest(); warehouse.check_state(state)
     for name,sql in definitions(store,state):
-        store.q(f'CREATE OR REPLACE VIEW `{store.dataset}.{name}` AS {sql}')
+        try:
+            store.q(f'CREATE OR REPLACE VIEW `{store.dataset}.{name}` AS {sql}')
+        except Exception as exc:
+            exc.add_note(f'View publication failed: {name}')
+            raise
