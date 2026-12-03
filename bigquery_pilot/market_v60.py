@@ -1,7 +1,7 @@
 """US market acquisition. Independent price proxies and source-ID holdings.
 No inferred join between a price proxy and an unverified BlackRock portfolio.
 """
-import csv, io, hashlib, json, math, time
+import os, csv, io, hashlib, json, math, time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import requests
@@ -10,7 +10,7 @@ from .run import TABLES, Store
 from .model import price_rows
 
 from rotation.asset_registry import US_ASSETS
-ASSETS = list(US_ASSETS)+["UUP", "^VIX"]
+ASSETS = list(US_ASSETS)+["^VIX"]
 SECTORS = 'XLC XLY XLP XLE XLF XLV XLI XLB XLRE XLK XLU'.split()
 FACTORS = 'IVE IVW MTUM QUAL USMV IWM VYM'.split()
 PORTFOLIOS = {**{p:'factor' for p in '239695 239728 256101 239563 239725 239710 251614'.split()}, **{p:'sector' for p in '239505 239511 239506 239524 239508 239507 239520 239503 239523 239514 239522'.split()}, '239707':'broad','239714':'broad'}
@@ -95,11 +95,11 @@ def run_market(store,minutes=45,global_scope=False,prices_only=False):
         symbols=sorted(symbols,key=lambda t: t in latest)
         for ticker in symbols:
             if time.monotonic()>=deadline:break
-            if ('price',ticker) in done and latest.get(ticker) and (today-latest[ticker]).days<=7:report['prices'][ticker]='CURRENT';continue
+            if not os.getenv('ASSET_FULL_BACKFILL') and ('price',ticker) in done and latest.get(ticker) and (today-latest[ticker]).days<=7:report['prices'][ticker]='CURRENT';continue
             store.storage_guard()
             try:
                 start=today-timedelta(days=1827); end=today-timedelta(days=1)
-                if ticker in latest and latest[ticker] and today.weekday()!=5:start=max(start,latest[ticker]-timedelta(days=14))
+                if ticker in latest and latest[ticker] and today.weekday()!=5 and not os.getenv('ASSET_FULL_BACKFILL'):start=max(start,latest[ticker]-timedelta(days=14))
                 frame=yf.Ticker(provider_symbol(ticker) if global_scope else ticker).history(start=start.isoformat(),end=today.isoformat(),auto_adjust=False,actions=False,raise_errors=True,timeout=30)
                 if frame.index.has_duplicates:raise ValueError('Duplicate sessions')
                 rows,_=price_rows(frame,start,end,0)

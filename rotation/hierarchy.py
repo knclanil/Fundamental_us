@@ -10,6 +10,10 @@ def classes(scope,labels):
     return list(dict.fromkeys((GLOBAL_CLASSES if scope=='Global' else [])+sorted({group(scope,t)[0] for t in labels})))
 def subcategories(scope,labels,cls):
     return sorted({group(scope,t)[1] for t in labels if group(scope,t)[0]==cls}|set(GLOBAL_SUBS.get(cls,[]) if scope=='Global' else []))
+def exposures_level(scope, labels, p, cls=None):
+    names={t:n for t,n in labels.items() if cls is None or group(scope,t)[0]==cls}
+    return names,p.reindex(columns=list(names)),{t:t for t in names}
+
 def level(scope,labels,p,cls=None,sub=None):
     if sub is not None:
         names={t:n for t,n in labels.items() if group(scope,t)==(cls,sub)}

@@ -43,12 +43,12 @@ def run(db,minutes=45,limit=100,yf=None,nse=None,today=None,imports=ROOT/'asset_
  states={r[0]:r[1:] for r in db.run('SELECT code,status,next_retry,first_date,last_date,source FROM misc_asset_queue')};ids=dict(db.run('SELECT code,index_id FROM dm_asset'))
  for a in sorted(registry(),key=lambda a:(states[a['code']][0]!='PENDING', states[a['code']][1] or '')):
   code=a['code'];status,retry,first,last,oldsource=states[code];iid=ids[code];path=imports/(code+'.csv')
-  if retry and retry>stamp.isoformat() and not (status=='SOURCE_REQUIRED' and path.exists()):continue
+  if not os.getenv('ASSET_FULL_BACKFILL') and retry and retry>stamp.isoformat() and not (status=='SOURCE_REQUIRED' and path.exists()):continue
   if len(results)>=limit or time.monotonic()+30>=deadline:outcome='CONTINUE';break
   if db.occupied()>=380_000_000 or db.storage()>=400_000_000:outcome='STORAGE_GUARD';break
   source=None;err=None;rows=[];changed=0;count=0;first_date=last_date=None
   try:
-   begin=max(start,dt.date.fromisoformat(last)-dt.timedelta(days=7)) if status=='AVAILABLE' and last else start
+   begin=max(start,dt.date.fromisoformat(last)-dt.timedelta(days=7)) if status=='AVAILABLE' and last and not os.getenv('ASSET_FULL_BACKFILL') else start
    if a['provider']=='FIXED_NSE':
     source='NSE:FIXED:'+code;rows=nse.history(a['name'],(begin if oldsource==source else start).isoformat(),today.isoformat(),deadline)
    elif a['provider']=='FRED':
@@ -64,7 +64,7 @@ def run(db,minutes=45,limit=100,yf=None,nse=None,today=None,imports=ROOT/'asset_
     if a['ticker'] and (not a['index'] or oldsource!='NSE:'+code):
      try:
       t=yf.Ticker(a['ticker']);frame=t.history(start=(begin if oldsource=='YAHOO:'+a['ticker'] else start).isoformat(),end=(today+dt.timedelta(days=1)).isoformat(),auto_adjust=False,actions=False,timeout=20,raise_errors=True);meta=t.history_metadata
-      expected={'PRICE_INDEX':'INDEX','FX_RATE':'CURRENCY','FUTURES_QUOTE':'FUTURE'}[a['price_type']]
+      expected={'PRICE_INDEX':'INDEX','FX_RATE':'CURRENCY','FUTURES_QUOTE':'FUTURE','ETF':'ETF'}[a['price_type']]
       if meta.get('currency')!=a['currency'] or meta.get('instrumentType')!=expected:raise ValueError('Yahoo instrument metadata mismatch')
       rows=parse(normalize_extended(frame));source='YAHOO:'+a['ticker']
       if not rows:raise ValueError('Empty Yahoo history')
@@ -74,6 +74,7 @@ def run(db,minutes=45,limit=100,yf=None,nse=None,today=None,imports=ROOT/'asset_
     if not rows and a['index']:
      source='NSE:'+code;rows=nse.history(a['name'],(begin if oldsource==source else start).isoformat(),today.isoformat(),deadline)
    rows=[r for r in rows if start.isoformat()<=r[0]<=today.isoformat()]
+   if a['price_type']=='ETF':rows=[r for r in rows if r[5] is not None and r[5]>0]
    if not rows:raise ValueError('No observations in requested range')
   except FileNotFoundError as e:status='SOURCE_REQUIRED';err=diagnostic(e)
   except Exception as e:status='RETRY_PENDING';err=diagnostic(e)

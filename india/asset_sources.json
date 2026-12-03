@@ -892,5 +892,55 @@
     "currency": "INR",
     "price_type": "FX_RATE",
     "index": false
+  },
+  {
+    "code": "GOLDBEES.NS",
+    "name": "Gold — Indian ETF",
+    "asset_class": "GOLD",
+    "ticker": "GOLDBEES.NS",
+    "currency": "INR",
+    "price_type": "ETF",
+    "index": false,
+    "provider": "YAHOO"
+  },
+  {
+    "code": "SILVERBEES.NS",
+    "name": "Silver — Indian ETF",
+    "asset_class": "SILVER",
+    "ticker": "SILVERBEES.NS",
+    "currency": "INR",
+    "price_type": "ETF",
+    "index": false,
+    "provider": "YAHOO"
+  },
+  {
+    "code": "LTGILTBEES.NS",
+    "name": "Long-Term Government Bond ETF",
+    "asset_class": "GOVERNMENT_BOND",
+    "ticker": "LTGILTBEES.NS",
+    "currency": "INR",
+    "price_type": "ETF",
+    "index": false,
+    "provider": "YAHOO"
+  },
+  {
+    "code": "BBETF0430.NS",
+    "name": "Bharat Bond April 2030",
+    "asset_class": "CORPORATE_BOND",
+    "ticker": "BBETF0430.NS",
+    "currency": "INR",
+    "price_type": "ETF",
+    "index": false,
+    "provider": "YAHOO"
+  },
+  {
+    "code": "LIQUIDBEES.NS",
+    "name": "Liquid ETF",
+    "asset_class": "CASH",
+    "ticker": "LIQUIDBEES.NS",
+    "currency": "INR",
+    "price_type": "ETF",
+    "index": false,
+    "provider": "YAHOO"
   }
 ]

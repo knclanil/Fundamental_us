@@ -15,7 +15,7 @@ from rotation.asset_registry import group,PALETTE
 from rotation.coverage import quilt_rows,shared_global_prices,rotation_status
 from plotly.colors import qualitative
 from frontend.responsive import CSS,shade
-from rotation.hierarchy import classes as asset_classes, subcategories, level, quadrant, unique_colors, PALETTE as ROTATION_COLORS
+from rotation.hierarchy import classes as asset_classes, subcategories, level, exposures_level, quadrant, unique_colors, PALETTE as ROTATION_COLORS
 st.set_page_config(page_title='Market Intelligence',layout='wide')
 st.markdown(CSS,unsafe_allow_html=True)
 @st.cache_resource
@@ -111,15 +111,20 @@ st.caption(f'{start.date()} – {end.date()}')
 source_labels,source_p=labels,p
 proxy={t:t for t in labels}
 if cat=='asset':
-    cls=saved(st.selectbox,'Asset class — drill down / up',key+'drill_class',['All asset classes']+asset_classes(scope,labels))
-    sub=None
-    if cls!='All asset classes':
-        sub=saved(st.selectbox,'Subcategory — drill down / up',key+'drill_sub:'+cls,['All subcategories']+subcategories(scope,labels,cls))
-    st.caption(' / '.join([scope+' Assets']+([cls] if cls!='All asset classes' else [])+([sub] if sub and sub!='All subcategories' else [])))
-    labels,p,proxy=level(scope,labels,p,None if cls=='All asset classes' else cls,None if sub in (None,'All subcategories') else sub)
-    st.dataframe(pd.DataFrame([{'Level':n,'Representative':proxy[t] or 'Not established','Observations':int(p[t].count())} for t,n in labels.items()]),hide_index=True,use_container_width=True)
+    with st.popover('Asset hierarchy / drill down'):
+        cls=saved(st.selectbox,'Asset class',key+'drill_class',['All asset classes','All exposures']+asset_classes(scope,labels))
+        sub=None
+        if cls not in ('All asset classes','All exposures'):
+            sub=saved(st.selectbox,'Subcategory (optional)',key+'direct_sub:'+cls,['All exposures']+subcategories(scope,labels,cls))
+    st.caption(' / '.join([scope+' Assets',cls]+([sub] if sub and sub!='All exposures' else [])))
+    if cls=='All asset classes':labels,p,proxy=level(scope,labels,p)
+    elif cls=='All exposures':labels,p,proxy=exposures_level(scope,labels,p)
+    elif sub=='All exposures':labels,p,proxy=exposures_level(scope,labels,p,cls)
+    else:labels,p,proxy=level(scope,labels,p,cls,sub)
+    with st.expander('Hierarchy data coverage',expanded=False):
+        st.dataframe(pd.DataFrame([{'Level':n,'Representative':proxy[t] or 'Not established','Observations':int(p[t].count())} for t,n in labels.items()]),hide_index=True,use_container_width=True)
     if not labels:st.info('No registered instruments for this subcategory.');st.stop()
-    key+=('class:' if cls=='All asset classes' else cls+':'+str(sub)+':')
+    key+=cls+':'+str(sub)+':'
 selcol,focuscol,sortcol=st.columns(3)
 with sortcol.popover('Ranking settings'):
     ascending=saved(st.toggle,'Lowest first',key+'sort')

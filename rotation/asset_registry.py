@@ -20,6 +20,7 @@ US_GROUPS = {
  ('Real Assets','Real Estate'): 'VNQ:US Listed Real Estate|IYR:US Real Estate|REM:Mortgage Real Estate Investment Trusts',
  ('Real Assets','Infrastructure'): 'IFRA:US Infrastructure|AMLP:Energy Infrastructure',
  ('Cash and Cash Equivalents','Treasury Bills'): 'BIL:US Short-Term Treasury Bills|SGOV:US 0–3 Month Treasury Bills|BILS:US 3–12 Month Treasury Bills',
+ ('Currencies','US Dollar'): 'UUP:US Dollar Index Fund',
  ('Cash Alternatives','Short Duration'): 'USFR:Treasury Floating Rate Notes|JPST:Ultra-Short Income Bonds',
 }
 US_ASSETS={}; US_HIERARCHY={}
@@ -36,6 +37,10 @@ PALETTE={'Equity':'#60A5FA','Fixed Income':'#2DD4BF','Commodities':'#FBBF24','Re
 def group(scope,t):
     if scope=='USA':return US_HIERARCHY.get(t,('Other','Other'))
     if scope=='Global':return GLOBAL_GROUPS.get(t,('Other','Other'))
+    if t=='LTGILTBEES.NS':return ('Fixed Income','Government Bonds')
+    if t=='BBETF0430.NS':return ('Fixed Income','Corporate Bonds')
+    if t=='NIFTY_50':return ('Equity','Large Cap')
+    if t in ('NIFTY_NEXT_50','NIFTY_100'):return ('Equity','Large Cap')
     if t.startswith('NIFTY'):
         sub=next((name for part,name in [('MICRO','Micro Cap'),('SMALL','Small Cap'),('MID','Mid Cap')] if part in t),'Broad Market')
         return ('Real Assets','Real Estate') if 'REIT' in t else ('Equity',sub)
