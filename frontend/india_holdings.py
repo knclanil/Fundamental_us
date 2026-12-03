@@ -2,9 +2,8 @@
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from rotation.holdings import network, FREQUENCIES
+from rotation.holdings import network, FREQUENCIES, multi_comparison, PERFORMANCE_PERIODS
 from rotation.hierarchy import PALETTE
-from rotation.dashboard_model import historical
 
 @st.cache_data(show_spinner='Calculating all verified relationships…',max_entries=8)
 def calculate(mem,prices,indices,benchmark,end,start,frequency):
@@ -81,7 +80,25 @@ def render(reader,ref,manifest):
     st.dataframe(pd.DataFrame([nodes[node]]),hide_index=True)
     related=[dict(relationship=nodes[x['index'] if node==x['company'] else x['company']]['name'],**x) for x in edges if node in (x['company'],x['index'])]
     st.dataframe(pd.DataFrame(related).drop(columns=['company','index'],errors='ignore'),hide_index=True)
-    ticker=nodes[node]['ticker'];p=(prices if node in companies else indices).get(ticker)
-    if p is not None:
-        h=historical(p,indices[benchmark],start,end,'relative');st.line_chart(h[['relative']] if not h.empty else h)
+    st.subheader('Multi-entity performance comparison')
+    eligible=sorted(companies,key=lambda k:nodes[k]['name'])
+    connected=sorted({x['company'] for x in edges if x['index']==node},key=lambda k:nodes[k]['name'])
+    sectors=sorted([k for k in indexes if nodes[k]['kind']=='Sector'],key=lambda k:nodes[k]['name'])
+    factors=[k for k in indexes if nodes[k]['kind']=='Factor']
+    left,right=st.columns(2)
+    chosen=left.multiselect('Companies to compare',eligible,default=[node] if node in companies else connected[:1],format_func=lambda k:nodes[k]['name'],key='compare_companies_'+node)
+    chosen_indices=right.multiselect('Sectors / factors to compare',sectors+factors,default=[node] if node in indexes else [],format_func=lambda k:nodes[k]['name'],key='compare_indices_'+node)
+    auto=left.checkbox('Include each company’s verified sectors',value=True)
+    refs=right.multiselect('Additional comparison indices',sectors+factors,default=[node] if node in factors else [],format_func=lambda k:nodes[k]['name'],key='compare_refs_'+node)
+    view=st.radio('Table view',['Excess returns','Absolute returns','All metrics'],horizontal=True)
+    comparison=multi_comparison(nodes,edges,prices,indices,benchmark,end,chosen+chosen_indices,auto,refs)
+    if comparison.empty:st.info('Select companies or indices to compare.')
+    else:
+        shown=comparison if view=='All metrics' else comparison[comparison.Metric==('Excess (pp)' if view=='Excess returns' else 'Return (%)')]
+        def color(v):
+            return 'color: #34D399' if v>0 else 'color: #F87171' if v<0 else ''
+        styled=shown.style.format('{:+.2f}',subset=list(PERFORMANCE_PERIODS),na_rep='—').applymap(color,subset=list(PERFORMANCE_PERIODS))
+        st.caption(f'As of {end.date()} • Returns (%) and excess (percentage points). Matched sessions per reference; additional comparisons do not imply membership. Missing history: —. Dividend treatment may differ.')
+        st.dataframe(styled,use_container_width=True,hide_index=True)
+        st.download_button('Download selected comparisons',comparison.to_csv(index=False).encode(),'selected-comparisons.csv')
     table=pd.DataFrame.from_dict(nodes,orient='index');st.download_button('Download all node performance',table.to_csv().encode(),'holdings-performance.csv');st.download_button('Download all relationship performance',pd.DataFrame(edges).to_csv(index=False).encode(),'holdings-relationships.csv')

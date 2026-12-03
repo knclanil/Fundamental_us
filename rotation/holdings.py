@@ -35,3 +35,42 @@ def network(membership,prices,indices,benchmark,end,start=None,frequency='Weekly
         if k not in nodes:nodes[k]=dict(name=r.index_name,kind=kind.title(),ticker=r.index_code,**calc(q,b))
         edges.append(dict(company=c,index=k,**calc(p,q)))
     return nodes,edges
+
+PERFORMANCE_PERIODS=('1D','1W','1M','3M','6M','YTD','1Y')
+
+def comparison_returns(p,b,end):
+    """Matched trading dates, anchored to the benchmark's last available session."""
+    b=b.loc[:end].dropna().sort_index(); z=aligned(p.loc[:end],b)
+    result=pd.DataFrame(index=['Holding return (%)','Reference return (%)','Excess return (pp)'],columns=PERFORMANCE_PERIODS,dtype=float)
+    if b.empty or z.empty or z.index[-1]!=b.index[-1]:return result
+    end=b.index[-1]
+    offsets={'1W':pd.DateOffset(weeks=1),'1M':pd.DateOffset(months=1),'3M':pd.DateOffset(months=3),'6M':pd.DateOffset(months=6),'1Y':pd.DateOffset(years=1)}
+    for period in PERFORMANCE_PERIODS:
+        target=(b.index[-2] if len(b)>1 else None) if period=='1D' else pd.Timestamp(end.year-1,12,31) if period=='YTD' else end-offsets[period]
+        if target is None:continue
+        prior=b.loc[:target]
+        if prior.empty:continue
+        base=prior.index[-1]
+        if base not in z.index or base>=end or (target-base).days>7:continue
+        a,c=100*(z.iloc[-1]/z.loc[base]-1)
+        result[period]=[a,c,a-c]
+    return result
+
+
+def multi_comparison(nodes, edges, prices, indices, benchmark, end, selected, include_sectors=True, extra_refs=()):
+    """One row per entity/reference pair; never infer membership."""
+    empty=pd.Series(dtype=float,index=pd.DatetimeIndex([]))
+    rows=[]
+    for key in dict.fromkeys(selected):
+        n=nodes[key]; company=n['kind']=='Company'
+        p=(prices if company else indices).get(n['ticker'],empty)
+        refs={benchmark:benchmark.replace('_',' ').title()}
+        if company and include_sectors:
+            refs.update((nodes[e['index']]['ticker'],nodes[e['index']]['name']) for e in edges if e['company']==key and nodes[e['index']]['kind']=='Sector')
+        refs.update((nodes[k]['ticker'],nodes[k]['name']) for k in extra_refs)
+        for code,label in refs.items():
+            if not company and code==n['ticker']:continue
+            t=comparison_returns(p,indices.get(code,empty),end)
+            for metric,values in zip(('Return (%)','Reference return (%)','Excess (pp)'),t.to_numpy()):
+                rows.append(dict(Entity=n['name'],Type=n['kind'],Reference=label,Metric=metric,**dict(zip(PERFORMANCE_PERIODS,values))))
+    return pd.DataFrame(rows,columns=['Entity','Type','Reference','Metric',*PERFORMANCE_PERIODS])
