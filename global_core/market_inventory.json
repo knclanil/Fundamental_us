@@ -36,7 +36,12 @@
     "EMB": "Emerging Market Sovereign Bonds \u2014 USD",
     "EMLC": "Emerging Market Local Currency Bonds",
     "BTC-USD": "Bitcoin",
-    "ETH-USD": "Ethereum"
+    "ETH-USD": "Ethereum",
+    "ACWI": "All Country World Equity",
+    "VEA": "Developed Market Equities excluding USA",
+    "IEMG": "Emerging Market Equities including Small Cap",
+    "GHYG": "Global High Yield Corporate Bonds",
+    "BWX": "International Government Bonds excluding USA"
   },
   "sector": {
     "IXN": "Technology",

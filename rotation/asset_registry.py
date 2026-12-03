@@ -27,7 +27,7 @@ for group, entries in US_GROUPS.items():
     for entry in entries.split('|'):
         ticker,name=entry.split(':',1); US_ASSETS[ticker]=name; US_HIERARCHY[ticker]=group
 GLOBAL_GROUPS={
- 'VT':('Equity','Broad Market'),'URTH':('Equity','Developed Markets'),'VWO':('Equity','Emerging Markets'),
+ 'ACWI':('Equity','Broad Market'),'VEA':('Equity','Developed Markets'),'IEMG':('Equity','Emerging Markets'),'GHYG':('Fixed Income','High Yield'),'BWX':('Fixed Income','Government Bonds'),'VT':('Equity','Broad Market'),'URTH':('Equity','Developed Markets'),'VWO':('Equity','Emerging Markets'),
  'BNDW':('Fixed Income','Broad Bond Market'),'EMB':('Fixed Income','Emerging Market Debt'),'EMLC':('Fixed Income','Emerging Market Debt'),
  'DBC':('Commodities','Broad Commodities'),'REET':('Real Assets','Real Estate'),'IGF':('Real Assets','Infrastructure'),
  **{t:('Commodities','Precious Metals') for t in ['GLD','SLV','PPLT','PALL']},

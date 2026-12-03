@@ -12,6 +12,7 @@ from rotation.leadership import returns,PERIODS
 from rotation.dashboard_model import universe,BENCH,historical,rrg
 from rotation.calendar_filters import OPTIONS,resolve
 from rotation.asset_registry import group,PALETTE
+from rotation.coverage import quilt_rows,shared_global_prices,rotation_status
 from plotly.colors import qualitative
 from frontend.responsive import CSS,shade
 st.set_page_config(page_title='Market Intelligence',layout='wide')
@@ -28,7 +29,7 @@ with st.sidebar:
         st.button(market, key='nav_'+market, use_container_width=True, disabled=scope==market, on_click=lambda m=market: st.session_state.update(market_navigation=m))
 if scope=='Wiki':
     st.title('Analytical Wiki')
-    st.markdown('''**Market Leadership and Return Quilt:** independent absolute cumulative returns, calendar windows, no top-N limits. Missing data is N/A. Three- and five-year returns are cumulative.\n\n**Historical comparison:** relative = 100 × (exposure / initial exposure) / (benchmark / initial benchmark); excess = cumulative exposure return minus benchmark return in percentage points. Each pair starts at its first common observation in the selected range. Absolute mode shows both rebased series.\n\n**Relative Rotation Graph — custom methodology (not JdK):** RS = 100 × relative price / relative price N observations ago; RM = 100 × RS / RS M observations ago. Weekly 12/4, daily 63/21, monthly 3/1. Four quadrants split at 100. Trails show chronological movement; arrows point toward the latest distinct observation. Highlighted exposures retain full opacity while others are dimmed.\n\n**Benchmark:** Global total equity (VT, fallback ACWI), USA total market (VTI), India Nifty Total Market price index or Nifty 500 price index when available. Total return benchmark availability is not yet verified. Absolute charts do not depend on benchmark.\n\n**Coverage:** strict market/category registry excludes unknown instruments and misplaced indices. Global factor proxies excluding USA are explicitly labeled; not comparable to full-world factors without geographic caveats. Official benchmark identities and live price quality require independent verification. USD for Global/USA, INR for India; mixed price and adjusted returns, currency hedging and commodity futures affect comparisons.''')
+    st.markdown('''**Market Leadership and Return Quilt:** independent absolute cumulative returns, calendar windows, no top-N limits. Entirely unavailable quilt rows are hidden by default; missing cells are blank and actual zero returns remain zero. Coverage remains visible below the charts. Three- and five-year returns are cumulative.\n\n**Historical comparison:** relative = 100 × (exposure / initial exposure) / (benchmark / initial benchmark); excess = cumulative exposure return minus benchmark return in percentage points. Each pair starts at its first common observation in the selected range. Absolute mode shows both rebased series.\n\n**Relative Rotation Graph — custom methodology (not JdK):** RS = 100 × relative price / relative price N observations ago; RM = 100 × RS / RS M observations ago. Weekly 12/4, daily 63/21, monthly 3/1. Four quadrants split at 100. Trails show chronological movement; arrows point toward the latest distinct observation. Highlighted exposures retain full opacity while others are dimmed.\n\n**Benchmark:** Global total equity (VT, fallback ACWI), USA total market (VTI), India Nifty Total Market price index or Nifty 500 price index when available. Total return benchmark availability is not yet verified. Absolute charts do not depend on benchmark.\n\n**Coverage:** strict market/category registry excludes unknown instruments and misplaced indices. Global factor proxies excluding USA are explicitly labeled; not comparable to full-world factors without geographic caveats. Official benchmark identities and live price quality require independent verification. USD for Global/USA, INR for India; mixed price and adjusted returns, currency hedging and commodity futures affect comparisons.''')
     for market in BENCH:
         st.subheader(market)
         st.dataframe(pd.DataFrame([{'Category':c,'Exposure':n,'Source identifier':t} for c in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']) for t,n in universe(market,c).items()]),hide_index=True)
@@ -42,7 +43,22 @@ try:
     if not paths:st.warning('No published history for this category. Republish warehouse data.');st.stop()
     d=pd.concat([r.read(ref,m,k) for k in paths],ignore_index=True)
 except Exception as e:st.error(str(e));st.stop()
-labels=universe(scope,cat);d['date']=pd.to_datetime(d.date,errors='coerce');d['price']=pd.to_numeric(d.price,errors='coerce');d=d.dropna(subset=['date','ticker']);raw=d.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').sort_index();p=raw.reindex(columns=list(labels));p=p.where(p>0)
+labels=universe(scope,cat);d['date']=pd.to_datetime(d.date,errors='coerce');d['price']=pd.to_numeric(d.price,errors='coerce');d=d.dropna(subset=['date','ticker']);raw=d.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').sort_index();
+# Shared USD instruments may already be present in the USA asset partition of the same immutable snapshot.
+recovered=[]
+if scope=='Global' and cat=='asset' and m.get('independent_prices'):
+    try:
+        shared_paths=sorted(k for k in m['files'] if k.startswith('USA/asset/daily-'))
+        if shared_paths:
+            sd=pd.concat([r.read(ref,m,k) for k in shared_paths],ignore_index=True)
+            sd['date']=pd.to_datetime(sd.date,errors='coerce');sd['price']=pd.to_numeric(sd.price,errors='coerce')
+            other=sd.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').where(lambda x:x>0)
+            before=raw.reindex(columns=list(labels)).count()
+            raw=shared_global_prices(raw,other,labels)
+            recovered=[labels[t] for t in labels if raw.reindex(columns=list(labels))[t].count()>before[t]]
+    except Exception as exc:st.warning(f'Shared USD history unavailable: {exc}')
+p=raw.reindex(columns=list(labels));p=p.where(p>0)
+if recovered:st.caption('Same-ticker USD history recovered from published USA partition: '+', '.join(recovered))
 if p.dropna(how='all').empty:st.warning('No mapped exposures have usable prices. Republish or check source coverage.');st.stop()
 end=p.dropna(how='all').index.max();first=p.dropna(how='all').index.min()
 st.caption(f'As of {end.date()} · {"INR" if scope=="India" else "USD"} · {len(set(raw.columns)-set(labels))} out-of-registry identifiers excluded · Mixed return bases')
@@ -84,6 +100,7 @@ st.caption(f'{start.date()} – {end.date()}')
 selcol,focuscol,sortcol=st.columns(3)
 with sortcol.popover('Ranking settings'):
     ascending=saved(st.toggle,'Lowest first',key+'sort')
+    show_unavailable=saved(st.toggle,'Show unavailable quilt rows',key+'quilt_missing',value=False)
 with selcol.popover('Exposure selection',use_container_width=True):
     eligible=list(labels)
     if cat=='asset':
@@ -119,6 +136,7 @@ if 'benchmark_price' in d and benchmark_id not in series:
     series[benchmark_id]=d.assign(benchmark_price=pd.to_numeric(d.benchmark_price,errors='coerce')).groupby('date').benchmark_price.first().dropna()
 series={t:v for t,v in series.items() if len(v)>1}
 benchmark=pd.Series(dtype=float)
+choice=None
 if series:
     opts=[t for t in candidates if t in series]+[t for t in series if t not in candidates]
     choice=saved(st.selectbox,'Comparison benchmark',scope+':bench',opts,format_func=lambda t:universe(scope,'asset').get(t,benchmark_name if t==benchmark_id else t))
@@ -150,27 +168,34 @@ with left:
             v=q[period].dropna()*100;f=go.Figure(go.Bar(x=v,y=[labels[t] for t in v.index],orientation='h',marker=dict(color=[color(t) for t in v.index],opacity=[opacity(t) for t in v.index]),text=[f'{x:+.2f}%' for x in v]));f.update_yaxes(autorange='reversed');f.update_layout(height=max(height,len(v)*24+100));f.update_layout(title='Market Leadership by Exposure',template='plotly_dark',paper_bgcolor='#142131',plot_bgcolor='#142131',margin=dict(l=10,r=10,t=45,b=30));st.plotly_chart(f,use_container_width=True,key=key+'bars')
 with right:
     if active is None or active=='Return Quilt':
-        st.markdown('**Multi-period Return Quilt (%)**');table=q.rename(index=labels)*100;
+        st.markdown('**Multi-period Return Quilt (%)**');visible=quilt_rows(q,show_unavailable);table=visible.rename(index=labels)*100;
+        st.caption(f'{len(q)-len(visible)} entirely unavailable rows hidden; blank cells indicate missing returns.')
         if cat=='asset':
-            order=sorted(q.index,key=lambda t:group(scope,t))
+            order=sorted(visible.index,key=lambda t:group(scope,t))
             table=table.loc[[labels[t] for t in order]]
             table.insert(0,'Asset class',[group(scope,t)[0] for t in order])
-        st.dataframe(table.style.apply(lambda row:['border: 2px solid #FBBF24' if any(row.name==labels[t] or row.name.endswith(' / '+labels[t]) for t in focus) else '' for _ in row],axis=1).format('{:+.2f}',subset=list(PERIODS),na_rep='N/A').map(lambda v:'background-color: #245448' if pd.notna(v) and v>0 else 'background-color: #633b40' if pd.notna(v) and v<0 else '',subset=list(PERIODS)),height=height,use_container_width=True,key=key+'quilt')
+        st.dataframe(table.style.apply(lambda row:['border: 2px solid #FBBF24' if any(row.name==labels[t] or row.name.endswith(' / '+labels[t]) for t in focus) else '' for _ in row],axis=1).format('{:+.2f}',subset=list(PERIODS),na_rep='').map(lambda v:'background-color: #245448' if pd.notna(v) and v>0 else 'background-color: #633b40' if pd.notna(v) and v<0 else '',subset=list(PERIODS)),height=height,use_container_width=True,key=key+'quilt')
 left,right=st.columns(2) if display in ('Auto','Dashboard') else (st.container(),st.container())
 with left:
     if active is None or active=='Relative Rotation Graph':
         f=go.Figure();frequency,n,lag={'Weekly':('W-FRI',12,4),'Daily':('Daily',63,21),'Monthly':('ME',3,1)}[freq];missing=[]
         st.caption('Arrows point toward the latest observation. Larger markers indicate current positions.')
         for t in chosen:
-            z=rrg(p[t].loc[:end],benchmark.loc[:end],frequency,n,lag).loc[:end].tail(trail) if not benchmark.empty else pd.DataFrame()
-            z=z.loc[start:end] if not z.empty else z
-            if z.empty:missing.append(labels[t]);continue
+            z,reason=rotation_status(p[t],benchmark,start,end,frequency,n,lag,trail)
+            if t==choice and not benchmark.loc[start:end].dropna().empty:
+                f.add_scatter(x=[100],y=[100],mode='markers+text',text=['Benchmark'],textposition='bottom center',name=benchmark_name+' (benchmark)',marker=dict(symbol='diamond',size=13,color='white'),hovertemplate=benchmark_name+' — neutral (100, 100)<extra></extra>')
+                continue
+            if z.empty:missing.append({'Exposure':labels[t],'Reason':reason});continue
             add_trail(f,z,labels[t],list(labels).index(t),t in focus,bool(focus),color=color(t),arrows=arrows)
+        if choice not in chosen and not benchmark.loc[start:end].dropna().empty:
+            f.add_scatter(x=[100],y=[100],mode='markers+text',text=['Benchmark'],textposition='bottom center',name=benchmark_name+' (benchmark)',marker=dict(symbol='diamond',size=13,color='white'))
         f.update_xaxes(rangemode='normal');
         f.add_vline(x=100,line_dash='dash');f.add_hline(y=100,line_dash='dash');f.update_xaxes(title='Relative Strength');f.update_yaxes(title='Relative Momentum')
         for x,y,text in [(0,1,'Improving'),(1,1,'Leading'),(0,0,'Lagging'),(1,0,'Weakening')]:f.add_annotation(x=x,y=y,xref='paper',yref='paper',text=text,showarrow=False,xanchor='left' if x==0 else 'right',yanchor='top' if y==1 else 'bottom')
         show(f,'Relative Rotation Graph — Custom')
-        if missing:st.caption(f'{len(missing)} exposures lack RRG history.')
+        if missing:
+            with st.expander(f'{len(missing)} exposures lack RRG history — reasons'):
+                st.dataframe(pd.DataFrame(missing),hide_index=True,use_container_width=True)
 with right:
     if active is None or active=='Historical Performance':
         f=go.Figure()
@@ -194,4 +219,4 @@ with right:
         show(f,'Historical Performance vs. Benchmark' if mode!='Historical Rank' else 'Historical Leadership Rank')
 if benchmark.empty:st.warning('Comparison benchmark unavailable. Relative charts require publication of benchmark components; absolute returns remain available.')
 with st.expander('Source instruments and coverage'):
-    st.dataframe(pd.DataFrame([{'Exposure':n,'Source identifier':t,'Asset class':group(scope,t)[0] if cat=='asset' else cat,'Subcategory':group(scope,t)[1] if cat=='asset' else '', 'Observations':int(p[t].count()),'Latest':latest[t]} for t,n in labels.items()]),hide_index=True)
+    st.dataframe(pd.DataFrame([{'Exposure':n,'Source identifier':t,'Asset class':group(scope,t)[0] if cat=='asset' else cat,'Subcategory':group(scope,t)[1] if cat=='asset' else '', 'Observations':int(p[t].count()),'Latest':latest[t], 'Return periods available':int(q.loc[t].notna().sum()) if t in q.index else None, 'Coverage status':'No published prices' if p[t].dropna().empty else 'No returns at selected date' if t in q.index and q.loc[t].isna().all() else 'Price history available'} for t,n in labels.items()]),hide_index=True)

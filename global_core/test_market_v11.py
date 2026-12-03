@@ -4,11 +4,12 @@ from bigquery_pilot.market_v60 import ASSETS, SECTORS, FACTORS, PORTFOLIOS
 
 
 def test_inventory():
-    assert {k:len(v) for k,v in INVENTORY.items()}==dict(country=20,asset=9,sector=10,factor=7)
-    assert len(GLOBAL_SYMBOLS)==46
-    assert len(set(GLOBAL_SYMBOLS)&set(ASSETS+SECTORS+FACTORS))==7
+    expected={(t,c) for c,group in INVENTORY.items() for t in group if t!='ISZE'} | {('ACWI','benchmark')}
+    assert {(r['ticker'],r['category']) for r in exposures()}==expected
+    assert set(GLOBAL_SYMBOLS)=={t for t,c in expected}
+    assert len(GLOBAL_SYMBOLS)==len(set(GLOBAL_SYMBOLS))
+    assert {'SLV','BNDW','VT','ACWI','URTH','VWO','EMB','EMLC'} <= set(INVENTORY['asset'])
     assert len(set(GLOBAL_PORTFOLIOS)|set(PORTFOLIOS))==35
-    assert len({(r['ticker'],r['category']) for r in exposures()})==46
 
 
 def test_views_preserve_scope():

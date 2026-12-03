@@ -92,7 +92,7 @@ def run_market(store,minutes=45,global_scope=False,prices_only=False):
         latest={r[0]:r[1] for r in store.q(f'SELECT ticker,MAX(trading_date) FROM {store.ref("ft_asset_daily_price")} GROUP BY ticker')[0]}
         for ticker in symbols:
             if time.monotonic()>=deadline:break
-            if ('price',ticker) in done:report['prices'][ticker]='CURRENT';continue
+            if ('price',ticker) in done and latest.get(ticker) and (today-latest[ticker]).days<=7:report['prices'][ticker]='CURRENT';continue
             store.storage_guard()
             try:
                 start=today-timedelta(days=1827); end=today-timedelta(days=1)

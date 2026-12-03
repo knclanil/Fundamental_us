@@ -12,7 +12,9 @@ PRICE_ALIASES={}
 def provider_symbol(ticker):
     return PRICE_ALIASES.get(ticker,ticker)
 
-GLOBAL_SYMBOLS=sorted(({t for group in INVENTORY.values() for t in group}|{'ACWI'}) - DISABLED_SYMBOLS)
+# Prioritize the asset universe before other categories when acquisition is time-limited.
+GLOBAL_SYMBOLS=list(dict.fromkeys(['VT','ACWI','SLV','BNDW','URTH','VWO','EMB','EMLC'] + list(INVENTORY['asset']) + sorted({t for group in INVENTORY.values() for t in group})))
+GLOBAL_SYMBOLS=[t for t in GLOBAL_SYMBOLS if t not in DISABLED_SYMBOLS]
 
 def exposures():
     return [dict(ticker=t,category=c,label=label,benchmark='ACWI') for c,group in INVENTORY.items() for t,label in group.items() if t not in DISABLED_SYMBOLS]+[dict(ticker='ACWI',category='benchmark',label='Global equities benchmark',benchmark='ACWI')]
