@@ -85,14 +85,15 @@ def saved(widget, label, name, *args, **kwargs):
     value=widget(label,*args,key=w,on_change=save,**kwargs)
     st.session_state[store]=value
     return value
-with st.popover('Reset / display settings'):
+toolbar=st.columns(4)
+with toolbar[0].popover('Display / reset'):
     display=saved(st.selectbox,'Display mode','time:display',['Auto','Dashboard','Focus','Stacked','Expanded'])
     reset=st.button('Reset time filters')
 if reset:
     for k in list(st.session_state):
         if k.startswith(('pref:time:','widget:time:')):del st.session_state[k]
     st.rerun()
-a,b,c=st.columns(3)
+a,b,c=toolbar[1:]
 period=saved(a.selectbox,'Ranking period','time:period',list(PERIODS),index=6)
 window=saved(b.selectbox,'Date range','time:window',OPTIONS,index=OPTIONS.index("Last 1 Year"))
 endpoint=saved(c.selectbox,'As-of date','time:endpoint',['Latest available','Historical date'])
@@ -111,8 +112,8 @@ st.caption(f'{start.date()} – {end.date()}')
 source_labels,source_p=labels,p
 proxy={t:t for t in labels}
 if cat=='asset':
-    with st.popover('Asset hierarchy / drill down'):
-        cls=saved(st.selectbox,'Asset class',key+'drill_class',['All asset classes','All exposures']+asset_classes(scope,labels))
+    with st.popover('Asset hierarchy / drill down',use_container_width=False):
+        cls=saved(st.selectbox,'Asset class',key+'drill_class',['All exposures','All asset classes']+asset_classes(scope,labels))
         sub=None
         if cls not in ('All asset classes','All exposures'):
             sub=saved(st.selectbox,'Subcategory (optional)',key+'direct_sub:'+cls,['All exposures']+subcategories(scope,labels,cls))
@@ -168,12 +169,12 @@ with st.popover('Chart settings'):
     mode=saved(st.selectbox,'Historical view','time:mode',['Relative Performance','Absolute Performance','Excess Return','Historical Rank'])
     arrows=saved(st.toggle,'Directional arrows','time:arrows',value=True)
     legends=saved(st.toggle,'Show chart legends','time:legends',value=False)
+    color_mode=saved(st.selectbox,'Color by','time:color_mode',['Rotation Quadrant','Unique Exposure'])
 frequency,n,lag={'Weekly':('W-FRI',12,4),'Daily':('Daily',63,21),'Monthly':('ME',3,1)}[freq]
 rotations={t:rotation_status(p[t],benchmark,start,end,frequency,n,lag,trail) for t in chosen}
 statuses={t:quadrant(z.rs.iloc[-1],z.rm.iloc[-1]) if not z.empty else 'Unavailable' for t,(z,reason) in rotations.items()}
 for t in chosen:
     if proxy[t]==choice and choice is not None and not benchmark.loc[start:end].empty:statuses[t]='Neutral'
-color_mode=saved(st.selectbox,'Color by','time:color_mode',['Rotation Quadrant','Unique Exposure'])
 unique=unique_colors(labels)
 quadrants=list(ROTATION_COLORS)
 st.caption(' · '.join(f'{k}: {list(statuses.values()).count(k)}' for k in quadrants))

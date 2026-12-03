@@ -23,10 +23,10 @@ def run(prices_only=False):
         if limit<256*1024**2:
             report['status']='DEFERRED_BUDGET';return
         store.run_budget=min(limit,MARKET_CAP)
-        run_market(store,prices_only=prices_only)
-        # Reserve a separate Global slice; shared price checkpoints avoid duplicate downloads.
-        store.run_budget=min(limit,store.bytes+gib)
         run_market(store,global_scope=True,prices_only=prices_only)
+        # Prioritize Global, then reserve a separate USA/India ETF slice.
+        store.run_budget=min(limit,store.bytes+gib)
+        run_market(store,prices_only=prices_only)
         store.run_budget=min(limit,store.bytes+128*1024**2)
         publish_views(store)
         store.run_budget=min(limit,store.bytes+384*1024**2)

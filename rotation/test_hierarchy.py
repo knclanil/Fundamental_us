@@ -19,7 +19,7 @@ def test_colors():
 
 def test_direct_drill_all_markets():
     from rotation.hierarchy import exposures_level
-    for scope, cls, required in [('Global','Equity',['VT','URTH','VWO']),('Global','Fixed Income',['BNDW','BWX','EMB']),('Global','Commodities',['GLD','SLV']),('USA','Equity',['VTI','SPY','MGC','IJH','IJR','IWC']),('India','Equity',['NIFTY_500','NIFTY_50','NIFTY_MIDCAP_150','NIFTY_SMALLCAP_250','NIFTY_MICROCAP_250']),('India','Fixed Income',['GSEC_10Y','LTGILTBEES.NS','BBETF0430.NS']),('India','Commodities',['GOLDBEES.NS','SILVERBEES.NS'])]:
+    for scope, cls, required in [('Global','Equity',['VT','URTH','VWO']),('Global','Fixed Income',['BNDW','BWX','EMB']),('Global','Commodities',['GLD','SLV']),('USA','Equity',['VTI','SPY','MGC','IJH','IJR','IWC']),('India','Equity',['NIFTY_500','NIFTY_50','NIFTY_MIDCAP_150','NIFTY_SMALLCAP_250','NIFTY_MICROCAP_250']),('India','Fixed Income',['GSEC_10Y','LTGILTBEES.NS','EBBETF0430.NS']),('India','Commodities',['GOLDBEES.NS','SILVERBEES.NS'])]:
         labels=universe(scope,'asset')
         names,z,proxy=exposures_level(scope,labels,pd.DataFrame({required[0]:[100,101]}),cls)
         assert set(required)<=set(names)

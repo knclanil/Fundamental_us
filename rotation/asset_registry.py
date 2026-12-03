@@ -38,7 +38,7 @@ def group(scope,t):
     if scope=='USA':return US_HIERARCHY.get(t,('Other','Other'))
     if scope=='Global':return GLOBAL_GROUPS.get(t,('Other','Other'))
     if t=='LTGILTBEES.NS':return ('Fixed Income','Government Bonds')
-    if t=='BBETF0430.NS':return ('Fixed Income','Corporate Bonds')
+    if t=='EBBETF0430.NS':return ('Fixed Income','Target Maturity Bonds')
     if t=='NIFTY_50':return ('Equity','Large Cap')
     if t in ('NIFTY_NEXT_50','NIFTY_100'):return ('Equity','Large Cap')
     if t.startswith('NIFTY'):

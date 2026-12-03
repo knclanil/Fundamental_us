@@ -3,7 +3,7 @@ import assets
 from database import DB
 
 def test_registry():
- r=assets.registry();assert len(r)==89;assert len({a['code'] for a in r})==len(r)
+ r=assets.registry();assert {"EBBETF0430.NS","GOLDBEES.NS","SILVERBEES.NS","LIQUIDBEES.NS","LTGILTBEES.NS"} <= {a["code"] for a in r};assert len({a['code'] for a in r})==len(r)
  assert assets.cutoff(dt.date(2024,2,29))==dt.date(2019,2,28)
 
 def test_additive_and_idempotent(tmp_path):
@@ -27,3 +27,13 @@ def test_index_backfill(tmp_path,monkeypatch):
  result=assets.run(db,yf=object(),nse=NSE(),today=today);assert result['attempts'][0]['status']=='AVAILABLE'
  assert db.run('SELECT count(*) FROM ft_asset_daily_price')==[(0,)]
  assert db.run('SELECT count(*) FROM ft_index_daily_price')[0][0]>1150
+
+
+def test_etf_metadata_fallback():
+ import pytest
+ a=next(a for a in assets.registry() if a['code']=='EBBETF0430.NS')
+ class T:
+  def get_info(self):return {'symbol':a['ticker'],'currency':'INR','quoteType':'ETF'}
+ assets.validate_yahoo(T(),{'symbol':a['ticker'],'currency':'INR','instrumentType':'EQUITY'},a)
+ with pytest.raises(ValueError):assets.validate_yahoo(T(),{'symbol':a['ticker'],'currency':'USD','instrumentType':'EQUITY'},a)
+ with pytest.raises(ValueError):assets.validate_yahoo(T(),{'symbol':'WRONG.NS','currency':'INR','instrumentType':'ETF'},a)

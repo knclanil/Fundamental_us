@@ -10,7 +10,7 @@ INDICES=json.loads((ROOT/'india/india_index_sources.json').read_text())
 IND_ASSETS=json.loads((ROOT/'india/asset_sources.json').read_text())
 INDIA_ASSET_CODES={'NIFTY_TOTAL_MARKET','NIFTY_500','NIFTY_NEXT_50','NIFTY_100','NIFTY_200','NIFTY_LARGEMIDCAP_250','NIFTY_MIDSMALLCAP_400','NIFTY_50','NIFTY_MIDCAP_150','NIFTY_SMALLCAP_250','NIFTY_MICROCAP_250','NIFTY_REITS_INVITS','GSEC_SHORT','GSEC_MEDIUM','GSEC_LONG','GSEC_10Y','SDL_3Y','SDL_5Y','SDL_10Y','AAA_SHORT','AAA_MEDIUM','AAA_LONG','AA_CORPORATE','CORPORATE_B1','CORPORATE_B2','BANKING_PSU_DEBT','LIQUID_INDEX','OVERNIGHT_INDEX','TBILL_91D','TBILL_182D','TBILL_364D','ZINC_MCX','NICKEL_MCX','LEAD_MCX'}
 INDIA_ASSETS={x['code']:x['name'] for x in IND_ASSETS if x['code'] in INDIA_ASSET_CODES}
-INDIA_ASSETS.update({'GOLDBEES.NS':'Gold — Indian ETF','SILVERBEES.NS':'Silver — Indian ETF','LTGILTBEES.NS':'Long-Term Government Bond ETF','BBETF0430.NS':'Bharat Bond April 2030','LIQUIDBEES.NS':'Liquid Overnight ETF'})
+INDIA_ASSETS.update({'GOLDBEES.NS':'Gold — Indian ETF','SILVERBEES.NS':'Silver — Indian ETF','LTGILTBEES.NS':'Long-Term Government Bond ETF','EBBETF0430.NS':'Bharat Bond April 2030','LIQUIDBEES.NS':'Liquid Overnight ETF'})
 INDIA_ASSETS.update({'ZINC_MCX':'Zinc — Indian Spot Price','NICKEL_MCX':'Nickel — Indian Spot Price','LEAD_MCX':'Lead — Indian Spot Price'})
 BENCH={'Global':('ACWI','Global Broad Equity Market'),'USA':('VTI','US Total Equity Market'),'India':('NIFTY_500','Nifty 500 Price Index')}
 MULTI={'Global':['VT','BNDW'],'USA':['VTI','IEF'],'India':['NIFTY_TOTAL_MARKET','GSEC_10Y']}

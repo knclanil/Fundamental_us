@@ -924,10 +924,10 @@
     "provider": "YAHOO"
   },
   {
-    "code": "BBETF0430.NS",
+    "code": "EBBETF0430.NS",
     "name": "Bharat Bond April 2030",
     "asset_class": "CORPORATE_BOND",
-    "ticker": "BBETF0430.NS",
+    "ticker": "EBBETF0430.NS",
     "currency": "INR",
     "price_type": "ETF",
     "index": false,

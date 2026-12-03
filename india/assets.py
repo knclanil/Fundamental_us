@@ -37,6 +37,18 @@ def save(db,a,iid,rows,source):
   changed+=len(db.run('INSERT INTO ft_asset_daily_price VALUES '+','.join(['(?,?,?,?,?,?,?,?,?,?)']*len(batch))+' ON CONFLICT(entity_id,trading_date,source) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,adjusted_close=excluded.adjusted_close,volume=excluded.volume,retrieved=excluded.retrieved WHERE open IS NOT excluded.open OR high IS NOT excluded.high OR low IS NOT excluded.low OR close IS NOT excluded.close OR adjusted_close IS NOT excluded.adjusted_close OR volume IS NOT excluded.volume RETURNING trading_date',args))
  return changed
 
+def validate_yahoo(t,meta,a):
+ expected={'PRICE_INDEX':'INDEX','FX_RATE':'CURRENCY','FUTURES_QUOTE':'FUTURE','ETF':'ETF'}[a['price_type']]
+ symbol=a['ticker'].upper()
+ if str(meta.get('symbol') or symbol).upper()!=symbol:
+  raise ValueError('Yahoo symbol mismatch')
+ if meta.get('currency')==a['currency'] and meta.get('instrumentType')==expected:return
+ # Chart metadata can omit or misclassify ETF type; require independent quote metadata.
+ if expected=='ETF':
+  info=t.get_info()
+  if (str(info.get('symbol','')).upper()==symbol and info.get('currency')==a['currency'] and info.get('quoteType')=='ETF' and meta.get('currency') in (None,a['currency'])):return
+ raise ValueError(f"Yahoo instrument metadata mismatch: currency={meta.get('currency')}, type={meta.get('instrumentType')}, expected={a['currency']}/{expected}")
+
 def run(db,minutes=45,limit=100,yf=None,nse=None,today=None,imports=ROOT/'asset_imports'):
  setup(db);today=today or dt.date.today();start=cutoff(today);deadline=time.monotonic()+minutes*60;stamp=dt.datetime.now(dt.timezone.utc);results=[];outcome='FINISHED';nse=nse or NSEIndexClient()
  if yf is None:import yfinance as yf
@@ -64,8 +76,7 @@ def run(db,minutes=45,limit=100,yf=None,nse=None,today=None,imports=ROOT/'asset_
     if a['ticker'] and (not a['index'] or oldsource!='NSE:'+code):
      try:
       t=yf.Ticker(a['ticker']);frame=t.history(start=(begin if oldsource=='YAHOO:'+a['ticker'] else start).isoformat(),end=(today+dt.timedelta(days=1)).isoformat(),auto_adjust=False,actions=False,timeout=20,raise_errors=True);meta=t.history_metadata
-      expected={'PRICE_INDEX':'INDEX','FX_RATE':'CURRENCY','FUTURES_QUOTE':'FUTURE','ETF':'ETF'}[a['price_type']]
-      if meta.get('currency')!=a['currency'] or meta.get('instrumentType')!=expected:raise ValueError('Yahoo instrument metadata mismatch')
+      validate_yahoo(t,meta,a)
       rows=parse(normalize_extended(frame));source='YAHOO:'+a['ticker']
       if not rows:raise ValueError('Empty Yahoo history')
      except Exception:
