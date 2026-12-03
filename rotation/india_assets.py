@@ -31,7 +31,6 @@ def candidates(assets, indices):
 
 def eligibility(row):
     from .dashboard_model import INDIA_ASSETS
-    if row.ticker=='NIFTY_500':return 'BENCHMARK_ONLY',None
     if str(row.index_category).upper() in ('SECTOR','FACTOR','THEMATIC','STRATEGY'):return 'OTHER_ROTATION_CATEGORY',None
     if row.currency!='INR':return 'NON_INR',None
     if row.asset_class=='CURRENCY':return 'FX_NOT_ASSET',None

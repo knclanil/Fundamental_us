@@ -30,11 +30,15 @@ def run(mode):
             state=previous
             phases=['CORE','EXTENDED','MEMBERSHIP','MARKET','ASSETS','INTELLIGENCE']
             start=state.get('next_phase',0)
-            for index in ([start] if mode=='global' else range(len(phases))):
+            for index in ([start] if mode=='global' else [3,4] if mode=='market' else range(len(phases))):
                 phase=phases[index]
                 subprocess.run([sys.executable,'run_all.py','--group',phase],cwd=ROOT/'india',env=env,check=True,timeout=6500)
-                with sqlite3.connect(path) as local: state=warehouse.publish(local,state,next_phase=(index+1)%len(phases))
+                with sqlite3.connect(path) as local: state=warehouse.publish(local,state,next_phase=start if mode=='market' else (index+1)%len(phases))
                 (evidence/'india_manifest.json').write_text(json.dumps(state,indent=2))
+            if mode=='market':
+                warehouse.guard()
+                from bigquery_pilot.full_sweep import run as sweep
+                sweep(prices_only=True)
             if mode=='global':
                 warehouse.guard()
                 subprocess.run([sys.executable,'-m','bigquery_pilot.full_sweep'],cwd=ROOT,check=True,timeout=10800)
@@ -42,4 +46,4 @@ def run(mode):
         db.close()
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('mode',choices=['migrate','verify','india','global']); run(p.parse_args().mode)
+    p=argparse.ArgumentParser(); p.add_argument('mode',choices=['migrate','verify','india','global','market']); run(p.parse_args().mode)

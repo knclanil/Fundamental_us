@@ -4,7 +4,7 @@ from .analytics_v70 import run_analytics
 from .maintenance_v71 import MARKET_CAP, FINANCIAL_CAP, AUDIT_CAP, monthly_usage
 
 
-def run():
+def run(prices_only=False):
     import json
     from pathlib import Path
     from global_core.market_v11 import publish_views, report_coverage
@@ -23,15 +23,16 @@ def run():
         if limit<256*1024**2:
             report['status']='DEFERRED_BUDGET';return
         store.run_budget=min(limit,MARKET_CAP)
-        run_market(store)
+        run_market(store,prices_only=prices_only)
         # Reserve a separate Global slice; shared price checkpoints avoid duplicate downloads.
         store.run_budget=min(limit,store.bytes+gib)
-        run_market(store,global_scope=True)
+        run_market(store,global_scope=True,prices_only=prices_only)
         store.run_budget=min(limit,store.bytes+128*1024**2)
         publish_views(store)
         store.run_budget=min(limit,store.bytes+384*1024**2)
         from rotation.v30 import acquire
-        try: acquire(store)
+        try:
+            if not prices_only:acquire(store)
         except Exception as exc: report["supplemental_acquisition_error"]=str(exc)
         store.run_budget=min(limit,store.bytes+512*1024**2)
         from rotation.pipeline import run as run_rotation
@@ -39,6 +40,8 @@ def run():
             report["rotation_rows"]=run_rotation(store)
         except QueryBudgetReached as exc:
             report["rotation_deferred"]=str(exc)
+        if prices_only:
+            report["status"]="MARKET_SWEEP_EXECUTED";return
         store.run_budget=min(limit,store.bytes+2304*1024**2)
         store.financial_soft_budget=store.run_budget
         main(store)

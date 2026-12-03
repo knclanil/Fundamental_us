@@ -4,10 +4,11 @@ on:
     inputs:
       mode:
         type: choice
-        options: [migrate, verify, india, global]
+        options: [migrate, verify, india, global, market]
         default: global
   schedule:
     - cron: '17 0,6,12,18 * * *'
+    - cron: '43 4 * * 6'
 permissions:
   contents: write
   id-token: write
@@ -16,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   global:
-    if: github.event_name == 'workflow_dispatch' || vars.GLOBAL_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' || vars.GLOBAL_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -26,7 +27,7 @@ jobs:
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-      MODE: ${{ inputs.mode || 'global' }}
+      MODE: ${{ inputs.mode || (github.event.schedule == '43 4 * * 6' && 'global' || 'market') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,7 +46,7 @@ jobs:
           project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       - run: python -m global_core.run "$MODE"
       - name: Publish validated dashboard generation
-        if: success() && env.MODE == 'global' && vars.DASHBOARD_PUBLISH == 'true'
+        if: success() && (env.MODE == 'global' || env.MODE == 'market') && vars.DASHBOARD_PUBLISH != 'false'
         shell: bash
         run: |
           set -euo pipefail
