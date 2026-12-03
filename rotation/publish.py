@@ -80,6 +80,17 @@ def build(source, destination):
         manifest['coverage']=json.loads(coverage.read_text())
         manifest['generation']=hashlib.sha256((manifest['generation']+json.dumps(manifest['coverage'],sort_keys=True)).encode()).hexdigest()
     manifest['independent_prices']=bool('independent_prices' in d and d.independent_prices.eq(True).all())
+    from .completeness import audit
+    report=audit(d,manifest.get('coverage',[]))
+    for filename, column in [('market_v60.json','usa_provider_result'),('global_market_v11.json','global_provider_result')]:
+        evidence=source.parent/filename
+        if evidence.exists():
+            results=json.loads(evidence.read_text()).get('prices',{})
+            report[column]=report.ticker.map({k:str(v) for k,v in results.items()})
+    report.to_csv(source.parent/'instrument_completeness.csv',index=False)
+    write('coverage/instruments.parquet',report)
+    manifest['instrument_audit']='coverage/instruments.parquet'
+    if sum(v['bytes'] for v in files.values())>100*1024**2:raise ValueError('Snapshot exceeds 100 MiB')
     manifest['intelligence']=extras
     manifest['generation']=hashlib.sha256(json.dumps(files,sort_keys=True).encode()+manifest['generation'].encode()).hexdigest()
     (destination/'manifest.json').write_text(json.dumps(manifest,indent=2))

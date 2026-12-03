@@ -70,7 +70,8 @@ def run_market(store,minutes=45,global_scope=False,prices_only=False):
         portfolios=GLOBAL_PORTFOLIOS
         categories=[dict(ticker=r['ticker'],category='global_'+r['category'],benchmark='ACWI') for r in exposures()]
     else:
-        symbols=list(dict.fromkeys(ASSETS+SECTORS+FACTORS))
+        from rotation.v30 import ETF
+        symbols=list(dict.fromkeys(ASSETS+SECTORS+FACTORS+list(ETF)))
         portfolios=PORTFOLIOS
         categories=[dict(ticker=t,category=c,benchmark='VTI') for c,ts in [('asset',ASSETS),('sector_proxy',SECTORS),('factor_proxy',FACTORS)] for t in ts]
     if prices_only:portfolios={}
@@ -90,13 +91,15 @@ def run_market(store,minutes=45,global_scope=False,prices_only=False):
         def checkpoint(kind,item,error=None):
             staged['etl_market_state'].append(dict(kind=kind,item=item,last_success=ds if error is None else None,status='OK' if error is None else 'ERROR',error=error))
         latest={r[0]:r[1] for r in store.q(f'SELECT ticker,MAX(trading_date) FROM {store.ref("ft_asset_daily_price")} GROUP BY ticker')[0]}
+        # Missing series first; weekly full-window reconciliation repairs older gaps.
+        symbols=sorted(symbols,key=lambda t: t in latest)
         for ticker in symbols:
             if time.monotonic()>=deadline:break
             if ('price',ticker) in done and latest.get(ticker) and (today-latest[ticker]).days<=7:report['prices'][ticker]='CURRENT';continue
             store.storage_guard()
             try:
                 start=today-timedelta(days=1827); end=today-timedelta(days=1)
-                if ticker in latest and latest[ticker]:start=max(start,latest[ticker]-timedelta(days=14))
+                if ticker in latest and latest[ticker] and today.weekday()!=5:start=max(start,latest[ticker]-timedelta(days=14))
                 frame=yf.Ticker(provider_symbol(ticker) if global_scope else ticker).history(start=start.isoformat(),end=today.isoformat(),auto_adjust=False,actions=False,raise_errors=True,timeout=30)
                 if frame.index.has_duplicates:raise ValueError('Duplicate sessions')
                 rows,_=price_rows(frame,start,end,0)

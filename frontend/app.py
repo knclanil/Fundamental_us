@@ -33,6 +33,15 @@ if scope=='Wiki':
     for market in BENCH:
         st.subheader(market)
         st.dataframe(pd.DataFrame([{'Category':c,'Exposure':n,'Source identifier':t} for c in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']) for t,n in universe(market,c).items()]),hide_index=True)
+    st.subheader('Published instrument completeness')
+    try:
+        ar=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL','')); af,am=ar.manifest()
+        if am.get('instrument_audit'):
+            audit=ar.read(af,am,am['instrument_audit'])
+            st.dataframe(audit,hide_index=True,use_container_width=True)
+            st.download_button('Download coverage audit',audit.to_csv(index=False),'instrument_completeness.csv','text/csv')
+        else:st.info('Coverage audit requires a new publication.')
+    except Exception:st.info('Published coverage audit unavailable.')
     st.stop()
 st.title(scope+' Market Leadership')
 cat=st.radio('Rotation',['country','asset','sector','factor'] if scope=='Global' else ['asset','sector','factor'],format_func=lambda x:x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')

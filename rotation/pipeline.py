@@ -33,6 +33,10 @@ def run(store):
             assets.loc[z.index,'price']=z.adjusted
     def series(data,t):
         a=data[(data.ticker==t)&data.date.notna()&data.price.notna()].copy(); a['date']=pd.to_datetime(a.date); a=a.drop_duplicates('date',keep='first'); return pd.Series(a.price.astype(float).values,index=a.date,dtype=float)
+    from .completeness import expected
+    for s,c,t,label in expected():
+        if s=='India' and c in ('sector','factor'):
+            registry.append((s,c,t,label))
     output=[]; coverage=exclusions
     for (scope,cat,t),label in {(s,c,t):l for s,c,t,l in registry}.items():
         data=ind if scope=='India' else us; b=series(data,BENCHMARKS[scope]); p=series(assets if scope=='India' and cat=='asset' else data,t)
@@ -42,6 +46,10 @@ def run(store):
         if x.empty:continue
         x['scope']=scope;x['category']=cat;x['ticker']=t;x['label']=label;x['benchmark']=BENCHMARKS[scope];x['return_basis']=basis;x['asset_class']=asset_class;x['trend_strength']=x.price/x.ma200-1
         x.index.name='date';output.append(x.reset_index())
+    reported={(x['scope'],x['category'],x['ticker']) for x in coverage}
+    for s,c,t,label in expected():
+        if (s,c,t) not in reported:
+            coverage.append(dict(scope=s,category=c,ticker=t,observations=0,status='DISABLED' if t=='ISZE' else 'NOT_IN_ACQUISITION_OUTPUT'))
     if not output:raise RuntimeError('No aligned rotation data')
     result=enrich(score(pd.concat(output,ignore_index=True))); result['independent_prices']=True; result['date']=result.date.dt.strftime('%Y-%m-%d')
     path=Path('pilot-evidence');path.mkdir(exist_ok=True)

@@ -60,6 +60,7 @@ jobs:
             exit 1
           fi
           python -m rotation.publish pilot-evidence/rotation_v20.csv.gz "$RUNNER_TEMP/dashboard-generation"
+          python -m rotation.verify_snapshot "$RUNNER_TEMP/dashboard-generation"
           bash scripts/publish_dashboard.sh "$RUNNER_TEMP/dashboard-generation"
           echo '{"status":"PUBLISHED_OR_UNCHANGED","release":"3.0"}' > "$report"
       - uses: actions/upload-artifact@v4
