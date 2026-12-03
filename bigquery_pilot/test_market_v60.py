@@ -15,4 +15,13 @@ def test_wrong_date():
 
 def test_universe():
     assert len(PORTFOLIOS)==20 and len(SECTORS)==11 and len(FACTORS)==7
-    assert len(set(ASSETS+SECTORS+FACTORS))==39
+    from rotation.asset_registry import US_ASSETS
+    assert set(ASSETS) == set(US_ASSETS) | {"^VIX"}
+    for symbols in (ASSETS, SECTORS, FACTORS):
+        assert len(symbols) == len(set(symbols))
+    # IWM intentionally belongs to both asset and factor categories.
+    assert set(ASSETS) & set(FACTORS) == {"IWM"}
+    assert not set(SECTORS) & (set(ASSETS) | set(FACTORS))
+    assert {"VTI", "MGC", "SPY", "IJH", "IJR", "IWC", "AGG", "GOVT",
+            "LQD", "HYG", "GLD", "SLV", "DBC", "VNQ", "IFRA", "BIL",
+            "SGOV", "UUP"} <= set(ASSETS)
