@@ -22,7 +22,11 @@ def run(prices_only=False):
     try:
         if limit<256*1024**2:
             report['status']='DEFERRED_BUDGET';return
-        store.run_budget=min(limit,MARKET_CAP)
+        # Prioritize mandatory holdings extraction within the existing project budget.
+        store.run_budget=min(limit,1024**3)
+        from rotation.knowledge import extract
+        report["holdings_extraction"]=extract(store,evidence,india_only=True)
+        store.run_budget=min(limit,store.bytes+MARKET_CAP)
         run_market(store,global_scope=True,prices_only=prices_only)
         # Prioritize Global, then reserve a separate USA/India ETF slice.
         store.run_budget=min(limit,store.bytes+gib)

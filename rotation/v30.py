@@ -68,8 +68,9 @@ def validation(d):
 
 def supplemental(store,d,prices,assets):
     path=Path('pilot-evidence'); report={}
+    # India holdings are extracted independently by full_sweep before optional analytics.
     from .knowledge import extract
-    report.update(extract(store,path))
+    report.update(extract(store,path,usa_only=True))
     def save(name,frame):
         if not frame.empty:frame.to_csv(path/f'v30_{name}.csv.gz',index=False,compression='gzip')
     save('validation',validation(d))
