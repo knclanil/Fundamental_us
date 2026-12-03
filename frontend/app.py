@@ -45,10 +45,13 @@ if scope=='Wiki':
         else:st.info('Coverage audit requires a new publication.')
     except Exception:st.info('Published coverage audit unavailable.')
     st.stop()
-cat=st.radio('Rotation',['country','asset','sector','factor'] if scope=='Global' else ['asset','sector','factor'],format_func=lambda x:x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
+cat=st.radio('Rotation',['country','asset','sector','factor'] if scope=='Global' else ['asset','sector','factor']+(['holdings'] if scope=='India' else []),format_func=lambda x:'Holdings Intelligence' if x=='holdings' else x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
 key=scope+':'+cat+':'
 try:
     r=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest()
+    if cat=='holdings':
+        from frontend.india_holdings import render
+        render(r,ref,m);st.stop()
     paths=sorted(k for k in m['files'] if k.startswith(f'{scope}/{cat}/daily-'))
     if not paths:st.warning('No published history for this category. Republish warehouse data.');st.stop()
     d=pd.concat([r.read(ref,m,k) for k in paths],ignore_index=True)

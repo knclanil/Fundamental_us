@@ -43,6 +43,15 @@ def build(source, destination):
     if not hp.exists():hp=source.parent/'v30_holdings.csv.gz'
     holdings=pd.read_csv(hp,dtype={'portfolio_id':str,'ticker':str}) if hp.exists() else pd.DataFrame()
     india=read_kg('india_membership')
+    if not india.empty and 'index_code' in india:
+        write('holdings/india-membership.parquet',india)
+        hp_ind=read_kg('india_holding_prices')
+        if not hp_ind.empty:
+            hp_ind['date']=pd.to_datetime(hp_ind.date)
+            hp_ind=hp_ind[hp_ind.ticker.isin(india.symbol)]
+            for year,part in hp_ind.groupby(hp_ind.date.dt.year):
+                write(f'holdings/india-prices-{year}.parquet',part)
+
     usa=pd.read_csv(Path(__file__).resolve().parents[1]/'data/IWV_holdings.csv',skiprows=9,dtype=str)
     holdings=pd.concat([holdings,domestic(india,usa)],ignore_index=True)
     stars=[]; rotations=[]
