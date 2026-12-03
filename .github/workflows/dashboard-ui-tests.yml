@@ -13,4 +13,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r frontend/requirements.txt pytest
-      - run: python -m pytest -q frontend/test_dashboard_navigation.py frontend/test_rrg_visual.py frontend/test_responsive.py rotation/test_leadership.py rotation/test_engine.py rotation/test_india_assets.py rotation/test_calendar_filters.py rotation/test_dashboard_model.py rotation/test_global_coverage.py rotation/test_hierarchy.py
+      - run: python -m pytest -q frontend/test_dashboard_navigation.py frontend/test_rrg_visual.py frontend/test_responsive.py rotation/test_leadership.py rotation/test_engine.py rotation/test_india_assets.py rotation/test_calendar_filters.py rotation/test_dashboard_model.py rotation/test_global_coverage.py rotation/test_hierarchy.py frontend/test_startup_imports.py
