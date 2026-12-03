@@ -7,7 +7,7 @@ import numpy as np
 import streamlit as st
 import plotly.graph_objects as go
 from data import Reader
-from rrg_visual import add_trail
+from frontend.rrg_visual import add_trail
 from rotation.leadership import returns,PERIODS
 from rotation.dashboard_model import universe,BENCH,historical,rrg
 from rotation.calendar_filters import OPTIONS,resolve
