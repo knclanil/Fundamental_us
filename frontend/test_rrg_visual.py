@@ -24,3 +24,19 @@ def test_legacy_positional_call():
     add_trail(fig, z, 'Gold', 0, False, False)
     assert len(fig.data) == 1
     assert not fig.layout.annotations
+
+
+def test_smooth_trail_preserves_observations():
+    z = pd.DataFrame({'rs': [99., 103., 102., 101.], 'rm': [98., 101., 104., 102.]},
+                     index=pd.date_range('2025-01-01', periods=4))
+    fig = go.Figure()
+    add_trail(fig, z, 'Gold', 0, False, False)
+    trace = fig.data[0]
+    assert trace.line.shape == 'spline'
+    assert trace.line.smoothing == 0.65
+    assert list(trace.x) == z.rs.tolist()
+    assert list(trace.y) == z.rm.tolist()
+    arrow = fig.layout.annotations[0]
+    assert (arrow.x, arrow.y) == (101., 102.)
+    assert (arrow.ax, arrow.ay) == (101.25, 102.5)
+    fig.to_json()
