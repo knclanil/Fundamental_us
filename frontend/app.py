@@ -7,6 +7,7 @@ import numpy as np
 import streamlit as st
 import plotly.graph_objects as go
 from data import Reader
+from rrg_visual import add_trail
 from rotation.leadership import returns,PERIODS
 from rotation.dashboard_model import universe,BENCH,MULTI,multi_asset,historical,rrg
 st.set_page_config(page_title='Market Intelligence',layout='wide')
@@ -23,7 +24,7 @@ with st.sidebar:
         st.button(market, key='nav_'+market, use_container_width=True, disabled=scope==market, on_click=lambda m=market: st.session_state.update(market_navigation=m))
 if scope=='Wiki':
     st.title('Analytical Wiki')
-    st.markdown('''**Market Leadership and Return Quilt:** independent absolute cumulative returns, calendar windows, no top-N limits. Missing data is N/A. Three- and five-year returns are cumulative.\n\n**Historical comparison:** relative = 100 × (exposure / initial exposure) / (benchmark / initial benchmark); excess = cumulative exposure return minus benchmark return in percentage points. Each pair starts at its first common observation in the selected range. Absolute mode shows both rebased series.\n\n**Relative Rotation Graph — custom methodology (not JdK):** RS = 100 × relative price / relative price N observations ago; RM = 100 × RS / RS M observations ago. Weekly 12/4, daily 63/21, monthly 3/1. Four quadrants split at 100. Trails show chronological movement.\n\n**Asset benchmark:** proposed transparent 60% equity / 40% government or aggregate bond buy-and-hold reference, initialized at first common observation, no rebalancing. Not an official index. Global VT/BNDW; USA VTI/IEF; India Nifty Total Market/10-year government bond index. No fallback to equity if unavailable. Equity benchmarks use published ACWI, VTI or Nifty 500 price series.\n\n**Coverage:** strict market/category registry excludes unknown instruments and misplaced indices. Global factor proxies excluding USA are explicitly labeled; not comparable to full-world factors without geographic caveats. Official benchmark identities and live price quality require independent verification. USD for Global/USA, INR for India; mixed price and adjusted returns, currency hedging and commodity futures affect comparisons.''')
+    st.markdown('''**Market Leadership and Return Quilt:** independent absolute cumulative returns, calendar windows, no top-N limits. Missing data is N/A. Three- and five-year returns are cumulative.\n\n**Historical comparison:** relative = 100 × (exposure / initial exposure) / (benchmark / initial benchmark); excess = cumulative exposure return minus benchmark return in percentage points. Each pair starts at its first common observation in the selected range. Absolute mode shows both rebased series.\n\n**Relative Rotation Graph — custom methodology (not JdK):** RS = 100 × relative price / relative price N observations ago; RM = 100 × RS / RS M observations ago. Weekly 12/4, daily 63/21, monthly 3/1. Four quadrants split at 100. Trails show chronological movement; arrows point toward the latest distinct observation. Highlighted exposures retain full opacity while others are dimmed.\n\n**Asset benchmark:** proposed transparent 60% equity / 40% government or aggregate bond buy-and-hold reference, initialized at first common observation, no rebalancing. Not an official index. Global VT/BNDW; USA VTI/IEF; India Nifty Total Market/10-year government bond index. No fallback to equity if unavailable. Equity benchmarks use published ACWI, VTI or Nifty 500 price series.\n\n**Coverage:** strict market/category registry excludes unknown instruments and misplaced indices. Global factor proxies excluding USA are explicitly labeled; not comparable to full-world factors without geographic caveats. Official benchmark identities and live price quality require independent verification. USD for Global/USA, INR for India; mixed price and adjusted returns, currency hedging and commodity futures affect comparisons.''')
     for market in BENCH:
         st.subheader(market)
         st.dataframe(pd.DataFrame([{'Category':c,'Exposure':n,'Source identifier':t} for c in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']) for t,n in universe(market,c).items()]),hide_index=True)
@@ -70,10 +71,13 @@ with right:
 left,right=st.columns([.45,.55]) if not expanded else (st.container(),st.container())
 with left:
     f=go.Figure();frequency,n,lag={'Weekly':('W-FRI',12,4),'Daily':('Daily',63,21),'Monthly':('ME',3,1)}[freq];missing=[]
+    focus=st.multiselect('Highlight exposures in RRG',chosen,format_func=labels.get,key=key+'rrg_focus',help='Selected trails are emphasized; all other exposures remain visible.')
+    st.caption('Arrows point toward the latest observation. Larger markers indicate current positions.')
     for t in chosen:
         z=rrg(p[t].loc[:end],benchmark.loc[:end],frequency,n,lag).tail(trail) if not benchmark.empty else pd.DataFrame()
         if z.empty:missing.append(labels[t]);continue
-        f.add_scatter(x=z.rs,y=z.rm,mode='lines+markers',name=labels[t],text=z.index.strftime('%Y-%m-%d'),marker=dict(size=[5]*(len(z)-1)+[11]),hovertemplate='%{text}<br>RS %{x:.2f}<br>RM %{y:.2f}<extra>%{fullData.name}</extra>')
+        add_trail(f,z,labels[t],list(labels).index(t),t in focus,bool(focus))
+    f.update_xaxes(rangemode='normal');
     f.add_vline(x=100,line_dash='dash');f.add_hline(y=100,line_dash='dash');f.update_xaxes(title='Relative Strength');f.update_yaxes(title='Relative Momentum')
     for x,y,text in [(0,1,'Improving'),(1,1,'Leading'),(0,0,'Lagging'),(1,0,'Weakening')]:f.add_annotation(x=x,y=y,xref='paper',yref='paper',text=text,showarrow=False,xanchor='left' if x==0 else 'right',yanchor='top' if y==1 else 'bottom')
     show(f,'Relative Rotation Graph — Custom')
