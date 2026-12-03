@@ -15,6 +15,7 @@ from rotation.asset_registry import group,PALETTE
 from rotation.coverage import quilt_rows,shared_global_prices,rotation_status
 from plotly.colors import qualitative
 from frontend.responsive import CSS,shade
+from rotation.hierarchy import classes as asset_classes, subcategories, level, quadrant, unique_colors, PALETTE as ROTATION_COLORS
 st.set_page_config(page_title='Market Intelligence',layout='wide')
 st.markdown(CSS,unsafe_allow_html=True)
 @st.cache_resource
@@ -29,6 +30,7 @@ with st.sidebar:
         st.button(market, key='nav_'+market, use_container_width=True, disabled=scope==market, on_click=lambda m=market: st.session_state.update(market_navigation=m))
 if scope=='Wiki':
     st.title('Analytical Wiki')
+    st.info('Asset hierarchy uses explicitly named representative instruments, not averages. Missing representatives remain unavailable. Rotation colors use the same benchmark and frequency as RRG; boundary observations are neutral. Unique exposure mode assigns distinct colors. Return heatmap remains absolute.')
     st.markdown('''**Market Leadership and Return Quilt:** independent absolute cumulative returns, calendar windows, no top-N limits. Entirely unavailable quilt rows are hidden by default; missing cells are blank and actual zero returns remain zero. Coverage remains visible below the charts. Three- and five-year returns are cumulative.\n\n**Historical comparison:** relative = 100 × (exposure / initial exposure) / (benchmark / initial benchmark); excess = cumulative exposure return minus benchmark return in percentage points. Each pair starts at its first common observation in the selected range. Absolute mode shows both rebased series.\n\n**Relative Rotation Graph — custom methodology (not JdK):** RS = 100 × relative price / relative price N observations ago; RM = 100 × RS / RS M observations ago. Weekly 12/4, daily 63/21, monthly 3/1. Four quadrants split at 100. Trails show chronological movement; arrows point toward the latest distinct observation. Highlighted exposures retain full opacity while others are dimmed.\n\n**Benchmark:** Global total equity (VT, fallback ACWI), USA total market (VTI), India Nifty Total Market price index or Nifty 500 price index when available. Total return benchmark availability is not yet verified. Absolute charts do not depend on benchmark.\n\n**Coverage:** strict market/category registry excludes unknown instruments and misplaced indices. Global factor proxies excluding USA are explicitly labeled; not comparable to full-world factors without geographic caveats. Official benchmark identities and live price quality require independent verification. USD for Global/USA, INR for India; mixed price and adjusted returns, currency hedging and commodity futures affect comparisons.''')
     for market in BENCH:
         st.subheader(market)
@@ -106,26 +108,27 @@ start,end=resolve(window,end,first,**kwargs)
 if start>end:st.warning('Start must precede end.');st.stop()
 if start<first:st.warning('Requested range begins before published history; some returns are unavailable.')
 st.caption(f'{start.date()} – {end.date()}')
+source_labels,source_p=labels,p
+proxy={t:t for t in labels}
+if cat=='asset':
+    cls=saved(st.selectbox,'Asset class — drill down / up',key+'drill_class',['All asset classes']+asset_classes(scope,labels))
+    sub=None
+    if cls!='All asset classes':
+        sub=saved(st.selectbox,'Subcategory — drill down / up',key+'drill_sub:'+cls,['All subcategories']+subcategories(scope,labels,cls))
+    st.caption(' / '.join([scope+' Assets']+([cls] if cls!='All asset classes' else [])+([sub] if sub and sub!='All subcategories' else [])))
+    labels,p,proxy=level(scope,labels,p,None if cls=='All asset classes' else cls,None if sub in (None,'All subcategories') else sub)
+    st.dataframe(pd.DataFrame([{'Level':n,'Representative':proxy[t] or 'Not established','Observations':int(p[t].count())} for t,n in labels.items()]),hide_index=True,use_container_width=True)
+    if not labels:st.info('No registered instruments for this subcategory.');st.stop()
+    key+=('class:' if cls=='All asset classes' else cls+':'+str(sub)+':')
 selcol,focuscol,sortcol=st.columns(3)
 with sortcol.popover('Ranking settings'):
     ascending=saved(st.toggle,'Lowest first',key+'sort')
     show_unavailable=saved(st.toggle,'Show unavailable quilt rows',key+'quilt_missing',value=False)
+    group_rotation=saved(st.toggle,'Group ranking by rotation',key+'group_rotation',value=False)
 with selcol.popover('Exposure selection',use_container_width=True):
-    eligible=list(labels)
-    if cat=='asset':
-        classes=sorted({group(scope,t)[0] for t in labels})
-        selected_classes=saved(st.multiselect,'Asset classes',key+'classes',classes,default=classes)
-        subs=sorted({group(scope,t)[1] for t in labels if group(scope,t)[0] in selected_classes})
-        selected_subs=saved(st.multiselect,'Subcategories',key+'subs',sorted({group(scope,t)[1] for t in labels}),default=sorted({group(scope,t)[1] for t in labels}))
-        eligible=[t for t in labels if group(scope,t)[0] in selected_classes and group(scope,t)[1] in selected_subs]
     chosen=saved(st.multiselect,'Search and select exposures',key+'selection',list(labels),default=list(labels),format_func=labels.get)
-    chosen=[t for t in chosen if t in eligible]
-
 with focuscol.popover('Highlight selection',use_container_width=True):
     focus=saved(st.multiselect,'Highlight exposures',key+'rrg_focus',list(labels),format_func=labels.get)
-    if cat=='asset':
-        highlighted_classes=saved(st.multiselect,'Highlight asset classes',key+'focusclasses',classes)
-        focus=list(set(focus)|{t for t in chosen if group(scope,t)[0] in highlighted_classes})
     focus=[t for t in focus if t in chosen]
 if not chosen:st.info('Select at least one exposure.');st.stop()
 q=returns(p,end).loc[chosen].sort_values(period,ascending=ascending,na_position='last')
@@ -160,9 +163,20 @@ with st.popover('Chart settings'):
     mode=saved(st.selectbox,'Historical view','time:mode',['Relative Performance','Absolute Performance','Excess Return','Historical Rank'])
     arrows=saved(st.toggle,'Directional arrows','time:arrows',value=True)
     legends=saved(st.toggle,'Show chart legends','time:legends',value=False)
-def color(t):
-    base=PALETTE.get(group(scope,t)[0],qualitative.Safe[list(labels).index(t)%len(qualitative.Safe)]) if cat=='asset' else qualitative.Safe[list(labels).index(t)%len(qualitative.Safe)]
-    return shade(base,t) if base.startswith('#') else base
+frequency,n,lag={'Weekly':('W-FRI',12,4),'Daily':('Daily',63,21),'Monthly':('ME',3,1)}[freq]
+rotations={t:rotation_status(p[t],benchmark,start,end,frequency,n,lag,trail) for t in chosen}
+statuses={t:quadrant(z.rs.iloc[-1],z.rm.iloc[-1]) if not z.empty else 'Unavailable' for t,(z,reason) in rotations.items()}
+for t in chosen:
+    if proxy[t]==choice and choice is not None and not benchmark.loc[start:end].empty:statuses[t]='Neutral'
+color_mode=saved(st.selectbox,'Color by','time:color_mode',['Rotation Quadrant','Unique Exposure'])
+unique=unique_colors(labels)
+quadrants=list(ROTATION_COLORS)
+st.caption(' · '.join(f'{k}: {list(statuses.values()).count(k)}' for k in quadrants))
+with st.popover('Rotation highlighting'):
+    highlighted=saved(st.multiselect,'Highlight quadrants',key+'quadrants',quadrants)
+focus=list(set(focus)|{t for t in chosen if statuses[t] in highlighted})
+if group_rotation:q=q.loc[sorted(q.index,key=lambda t:quadrants.index(statuses[t]))]
+def color(t):return ROTATION_COLORS[statuses[t]] if color_mode=='Rotation Quadrant' else unique[t]
 def line_style(t):return dict(color=color(t),width=3 if t in focus else 1.5)
 def opacity(t):return 1 if not focus or t in focus else .16
 latest=p.apply(lambda s:s.last_valid_index()); stale=latest.map(lambda x:pd.notna(x) and (pd.Timestamp.today().normalize()-x).days>7)
@@ -179,24 +193,21 @@ with right:
     if active is None or active=='Return Quilt':
         st.markdown('**Multi-period Return Quilt (%)**');visible=quilt_rows(q,show_unavailable);table=visible.rename(index=labels)*100;
         st.caption(f'{len(q)-len(visible)} entirely unavailable rows hidden; blank cells indicate missing returns.')
-        if cat=='asset':
-            order=sorted(visible.index,key=lambda t:group(scope,t))
-            table=table.loc[[labels[t] for t in order]]
-            table.insert(0,'Asset class',[group(scope,t)[0] for t in order])
-        st.dataframe(table.style.apply(lambda row:['border: 2px solid #FBBF24' if any(row.name==labels[t] or row.name.endswith(' / '+labels[t]) for t in focus) else '' for _ in row],axis=1).format('{:+.2f}',subset=list(PERIODS),na_rep='').map(lambda v:'background-color: #245448' if pd.notna(v) and v>0 else 'background-color: #633b40' if pd.notna(v) and v<0 else '',subset=list(PERIODS)),height=height,use_container_width=True,key=key+'quilt')
+        table.insert(0,'Rotation status',[statuses[t] for t in visible.index])
+        st.dataframe(table.style.apply(lambda row:['border: 2px solid #FBBF24' if any(row.name==labels[t] or row.name.endswith(' / '+labels[t]) for t in focus) else '' for _ in row],axis=1).map(lambda v:'color: '+ROTATION_COLORS[v],subset=['Rotation status']).format('{:+.2f}',subset=list(PERIODS),na_rep='').map(lambda v:'background-color: #245448' if pd.notna(v) and v>0 else 'background-color: #633b40' if pd.notna(v) and v<0 else '',subset=list(PERIODS)),height=height,use_container_width=True,key=key+'quilt')
 left,right=st.columns(2) if display in ('Auto','Dashboard') else (st.container(),st.container())
 with left:
     if active is None or active=='Relative Rotation Graph':
         f=go.Figure();frequency,n,lag={'Weekly':('W-FRI',12,4),'Daily':('Daily',63,21),'Monthly':('ME',3,1)}[freq];missing=[]
         st.caption('Arrows point toward the latest observation. Larger markers indicate current positions.')
         for t in chosen:
-            z,reason=rotation_status(p[t],benchmark,start,end,frequency,n,lag,trail)
-            if t==choice and not benchmark.loc[start:end].dropna().empty:
+            z,reason=rotations[t]
+            if proxy[t]==choice and choice is not None and not benchmark.loc[start:end].dropna().empty:
                 f.add_scatter(x=[100],y=[100],mode='markers+text',text=['Benchmark'],textposition='bottom center',name=benchmark_name+' (benchmark)',marker=dict(symbol='diamond',size=13,color='white'),hovertemplate=benchmark_name+' — neutral (100, 100)<extra></extra>')
                 continue
             if z.empty:missing.append({'Exposure':labels[t],'Reason':reason});continue
-            add_trail(f,z,labels[t],list(labels).index(t),t in focus,bool(focus),color=color(t),arrows=arrows)
-        if choice not in chosen and not benchmark.loc[start:end].dropna().empty:
+            add_trail(f,z,labels[t],list(labels).index(t),t in focus,bool(focus),color=color(t),arrows=arrows,rotation_colors=color_mode=='Rotation Quadrant')
+        if choice not in [proxy[t] for t in chosen] and not benchmark.loc[start:end].dropna().empty:
             f.add_scatter(x=[100],y=[100],mode='markers+text',text=['Benchmark'],textposition='bottom center',name=benchmark_name+' (benchmark)',marker=dict(symbol='diamond',size=13,color='white'))
         f.update_xaxes(rangemode='normal');
         f.add_vline(x=100,line_dash='dash');f.add_hline(y=100,line_dash='dash');f.update_xaxes(title='Relative Strength');f.update_yaxes(title='Relative Momentum')
@@ -228,4 +239,4 @@ with right:
         show(f,'Historical Performance vs. Benchmark' if mode!='Historical Rank' else 'Historical Leadership Rank')
 if benchmark.empty:st.warning('Comparison benchmark unavailable. Relative charts require publication of benchmark components; absolute returns remain available.')
 with st.expander('Source instruments and coverage'):
-    st.dataframe(pd.DataFrame([{'Exposure':n,'Source identifier':t,'Asset class':group(scope,t)[0] if cat=='asset' else cat,'Subcategory':group(scope,t)[1] if cat=='asset' else '', 'Observations':int(p[t].count()),'Latest':latest[t], 'Return periods available':int(q.loc[t].notna().sum()) if t in q.index else None, 'Coverage status':'No published prices' if p[t].dropna().empty else 'No returns at selected date' if t in q.index and q.loc[t].isna().all() else 'Price history available'} for t,n in labels.items()]),hide_index=True)
+    st.dataframe(pd.DataFrame([{'Exposure':n,'Source identifier':t,'Asset class':group(scope,t)[0] if cat=='asset' else cat,'Subcategory':group(scope,t)[1] if cat=='asset' else '', 'Observations':int(source_p[t].count()),'Latest':source_p[t].last_valid_index(), 'Return periods available':int(q.loc[t].notna().sum()) if t in q.index else None, 'Coverage status':'No published prices' if source_p[t].dropna().empty else 'No returns at selected date' if t in q.index and q.loc[t].isna().all() else 'Price history available'} for t,n in source_labels.items()]),hide_index=True)

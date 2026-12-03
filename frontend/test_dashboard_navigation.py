@@ -29,6 +29,7 @@ def test_navigation(tmp_path,monkeypatch):
         for cat in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']):
             app.radio(key=market+"rotation").set_value(cat).run()
             assert not app.exception and not app.error
-            assert {'widget:'+market+':'+cat+':selection','widget:'+market+':'+cat+':rrg_focus'} <= {w.key for w in app.multiselect}
+            prefix='widget:'+market+':'+cat+(':'+ 'class:' if cat=='asset' else ':')
+            assert {prefix+'selection',prefix+'rrg_focus'} <= {w.key for w in app.multiselect}
         app.multiselect(key='widget:'+market+':'+cat+':selection').set_value([]).run()
         assert not app.exception and not app.error
