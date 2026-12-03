@@ -23,11 +23,11 @@ def test_navigation(tmp_path,monkeypatch):
     monkeypatch.setenv('DASHBOARD_LOCAL',str(tmp_path))
     app=AppTest.from_file(str(Path(__file__).with_name('app.py')),default_timeout=90).run()
     for market in ['Global','USA','India','Wiki','Global']:
-        app.radio[0].set_value(market).run()
+        app.radio(key="market_navigation").set_value(market).run()
         assert not app.exception and not app.error
         if market=='Wiki':continue
         for cat in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']):
-            app.radio[1].set_value(cat).run()
+            app.radio(key=market+"rotation").set_value(cat).run()
             assert not app.exception and not app.error
             assert {'widget:'+market+':'+cat+':selection','widget:'+market+':'+cat+':rrg_focus'} <= {w.key for w in app.multiselect}
         app.multiselect(key='widget:'+market+':'+cat+':selection').set_value([]).run()

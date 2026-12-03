@@ -13,8 +13,9 @@ from rotation.dashboard_model import universe,BENCH,historical,rrg
 from rotation.calendar_filters import OPTIONS,resolve
 from rotation.asset_registry import group,PALETTE
 from plotly.colors import qualitative
+from frontend.responsive import CSS,shade
 st.set_page_config(page_title='Market Intelligence',layout='wide')
-st.markdown('<style>.block-container{max-width:1900px;padding-top:4.5rem;padding-bottom:1rem} h1,h2,h3{letter-spacing:-.025em} [data-testid="stVerticalBlock"]{gap:.55rem}</style>',unsafe_allow_html=True)
+st.markdown(CSS,unsafe_allow_html=True)
 @st.cache_resource
 def reader(repo,token,local):return Reader(repo,token,local)
 def secret(k,d):
@@ -57,7 +58,10 @@ def saved(widget, label, name, *args, **kwargs):
     value=widget(label,*args,key=w,on_change=save,**kwargs)
     st.session_state[store]=value
     return value
-if st.button('Reset time filters'):
+with st.popover('Reset / display settings'):
+    display=saved(st.selectbox,'Display mode','time:display',['Auto','Dashboard','Focus','Stacked','Expanded'])
+    reset=st.button('Reset time filters')
+if reset:
     for k in list(st.session_state):
         if k.startswith(('pref:time:','widget:time:')):del st.session_state[k]
     st.rerun()
@@ -76,9 +80,11 @@ if window=='Custom Absolute':
 start,end=resolve(window,end,first,**kwargs)
 if start>end:st.warning('Start must precede end.');st.stop()
 if start<first:st.warning('Requested range begins before published history; some returns are unavailable.')
-st.caption(f'Analysis window: {start.date()} to {end.date()}')
-ascending=saved(st.toggle,'Lowest first',key+'sort')
-with st.expander('Exposure selection',expanded=False):
+st.caption(f'{start.date()} – {end.date()}')
+selcol,focuscol,sortcol=st.columns(3)
+with sortcol.popover('Ranking settings'):
+    ascending=saved(st.toggle,'Lowest first',key+'sort')
+with selcol.popover('Exposure selection',use_container_width=True):
     eligible=list(labels)
     if cat=='asset':
         classes=sorted({group(scope,t)[0] for t in labels})
@@ -88,13 +94,14 @@ with st.expander('Exposure selection',expanded=False):
         eligible=[t for t in labels if group(scope,t)[0] in selected_classes and group(scope,t)[1] in selected_subs]
     chosen=saved(st.multiselect,'Search and select exposures',key+'selection',list(labels),default=list(labels),format_func=labels.get)
     chosen=[t for t in chosen if t in eligible]
-if not chosen:st.info('Select at least one exposure.');st.stop()
-with st.expander('Highlight selection'):
+
+with focuscol.popover('Highlight selection',use_container_width=True):
     focus=saved(st.multiselect,'Highlight exposures',key+'rrg_focus',list(labels),format_func=labels.get)
     if cat=='asset':
         highlighted_classes=saved(st.multiselect,'Highlight asset classes',key+'focusclasses',classes)
         focus=list(set(focus)|{t for t in chosen if group(scope,t)[0] in highlighted_classes})
     focus=[t for t in focus if t in chosen]
+if not chosen:st.info('Select at least one exposure.');st.stop()
 q=returns(p,end).loc[chosen].sort_values(period,ascending=ascending,na_position='last')
 st.caption(f'{q[period].notna().sum()} / {len(chosen)} selected exposures have returns')
 # Read benchmark candidates from the market asset snapshot, not only the current category.
@@ -113,65 +120,78 @@ if 'benchmark_price' in d and benchmark_id not in series:
 series={t:v for t,v in series.items() if len(v)>1}
 benchmark=pd.Series(dtype=float)
 if series:
-    opts=[t for t in candidates if t in series]
-    choice=saved(st.selectbox,'Comparison benchmark (both relative charts)',scope+':bench',opts,format_func=lambda t:universe(scope,'asset').get(t,benchmark_name if t==benchmark_id else t))
+    opts=[t for t in candidates if t in series]+[t for t in series if t not in candidates]
+    choice=saved(st.selectbox,'Comparison benchmark',scope+':bench',opts,format_func=lambda t:universe(scope,'asset').get(t,benchmark_name if t==benchmark_id else t))
     benchmark=series[choice];benchmark_name=universe(scope,'asset').get(choice,benchmark_name)
     st.caption(f'Benchmark: {benchmark_name} · {benchmark.index.min().date()} – {benchmark.index.max().date()}')
-freqcol,trailcol,modecol=st.columns(3)
-freq=saved(freqcol.selectbox,'RRG frequency','time:freq',['Weekly','Daily','Monthly'])
-trail=saved(trailcol.number_input,'Trail observations','time:trail',min_value=4,max_value=260,value=8)
-mode=saved(modecol.selectbox,'Historical view','time:mode',['Relative Performance','Absolute Performance','Excess Return','Historical Rank'])
-arrows=saved(st.toggle,'Directional arrows','time:arrows',value=True)
-expanded=saved(st.toggle,'Expanded charts',key+'expand');height=650 if expanded else 350
+panels=['Market Leadership','Return Quilt','Relative Rotation Graph','Historical Performance']
+active=saved(st.selectbox,'Focus chart',key+'panel',panels) if display in ('Focus','Expanded') else None
+height=620 if display=='Expanded' else 365
+with st.popover('Chart settings'):
+    freq=saved(st.selectbox,'RRG frequency','time:freq',['Weekly','Daily','Monthly'])
+    trail=saved(st.number_input,'Trail observations','time:trail',min_value=4,max_value=260,value=8)
+    mode=saved(st.selectbox,'Historical view','time:mode',['Relative Performance','Absolute Performance','Excess Return','Historical Rank'])
+    arrows=saved(st.toggle,'Directional arrows','time:arrows',value=True)
+    legends=saved(st.toggle,'Show chart legends','time:legends',value=False)
 def color(t):
-    return PALETTE.get(group(scope,t)[0],qualitative.Safe[list(labels).index(t)%len(qualitative.Safe)]) if cat=='asset' else qualitative.Safe[list(labels).index(t)%len(qualitative.Safe)]
+    base=PALETTE.get(group(scope,t)[0],qualitative.Safe[list(labels).index(t)%len(qualitative.Safe)]) if cat=='asset' else qualitative.Safe[list(labels).index(t)%len(qualitative.Safe)]
+    return shade(base,t) if base.startswith('#') else base
 def line_style(t):return dict(color=color(t),width=3 if t in focus else 1.5)
 def opacity(t):return 1 if not focus or t in focus else .16
 latest=p.apply(lambda s:s.last_valid_index()); stale=latest.map(lambda x:pd.notna(x) and (pd.Timestamp.today().normalize()-x).days>7)
 st.caption(f'Published: {m.get("published_at","Unknown")} · {latest.isna().sum()} missing · {stale.sum()} older than 7 calendar days (screening, not exchange calendar)')
 
 def show(f,title):
-    f.update_layout(title=title,height=height,template='plotly_dark',paper_bgcolor='#142131',plot_bgcolor='#142131',margin=dict(l=10,r=10,t=45,b=30),legend=dict(font=dict(size=10),orientation='h',y=-.15));st.plotly_chart(f,use_container_width=True,key=key+title)
-left,right=st.columns([.45,.55]) if not expanded else (st.container(),st.container())
+    f.update_layout(title=title,height=height,template='plotly_dark',paper_bgcolor='#142131',plot_bgcolor='#142131',margin=dict(l=10,r=10,t=45,b=30),showlegend=legends,legend=dict(font=dict(size=10),orientation='v',x=1,y=1),autosize=True);st.plotly_chart(f,use_container_width=True,key=key+title)
+left,right=st.columns(2) if display in ('Auto','Dashboard') else (st.container(),st.container())
 with left:
-    with st.container(height=height+30):
-        v=q[period].dropna()*100;f=go.Figure(go.Bar(x=v,y=[labels[t] for t in v.index],orientation='h',marker=dict(color=[color(t) for t in v.index],opacity=[opacity(t) for t in v.index]),text=[f'{x:+.2f}%' for x in v]));f.update_yaxes(autorange='reversed');f.update_layout(height=max(height,len(v)*24+100));f.update_layout(title='Market Leadership by Exposure',template='plotly_dark',paper_bgcolor='#142131',plot_bgcolor='#142131',margin=dict(l=10,r=10,t=45,b=30));st.plotly_chart(f,use_container_width=True,key=key+'bars')
+    if active is None or active=='Market Leadership':
+        with st.container(height=height+30):
+            v=q[period].dropna()*100;f=go.Figure(go.Bar(x=v,y=[labels[t] for t in v.index],orientation='h',marker=dict(color=[color(t) for t in v.index],opacity=[opacity(t) for t in v.index]),text=[f'{x:+.2f}%' for x in v]));f.update_yaxes(autorange='reversed');f.update_layout(height=max(height,len(v)*24+100));f.update_layout(title='Market Leadership by Exposure',template='plotly_dark',paper_bgcolor='#142131',plot_bgcolor='#142131',margin=dict(l=10,r=10,t=45,b=30));st.plotly_chart(f,use_container_width=True,key=key+'bars')
 with right:
-    st.markdown('**Multi-period Return Quilt (%)**');table=q.rename(index=labels)*100;
-    if cat=='asset':table.index=[f'{group(scope,t)[0]} / {group(scope,t)[1]} / {labels[t]}' for t in q.index]
-    st.dataframe(table.style.apply(lambda row:['border: 2px solid #FBBF24' if any(row.name==labels[t] or row.name.endswith(' / '+labels[t]) for t in focus) else '' for _ in row],axis=1).format('{:+.2f}',na_rep='N/A').map(lambda v:'background-color: #245448' if pd.notna(v) and v>0 else 'background-color: #633b40' if pd.notna(v) and v<0 else ''),height=height,use_container_width=True,key=key+'quilt')
-left,right=st.columns([.45,.55]) if not expanded else (st.container(),st.container())
+    if active is None or active=='Return Quilt':
+        st.markdown('**Multi-period Return Quilt (%)**');table=q.rename(index=labels)*100;
+        if cat=='asset':
+            order=sorted(q.index,key=lambda t:group(scope,t))
+            table=table.loc[[labels[t] for t in order]]
+            table.insert(0,'Asset class',[group(scope,t)[0] for t in order])
+        st.dataframe(table.style.apply(lambda row:['border: 2px solid #FBBF24' if any(row.name==labels[t] or row.name.endswith(' / '+labels[t]) for t in focus) else '' for _ in row],axis=1).format('{:+.2f}',subset=list(PERIODS),na_rep='N/A').map(lambda v:'background-color: #245448' if pd.notna(v) and v>0 else 'background-color: #633b40' if pd.notna(v) and v<0 else '',subset=list(PERIODS)),height=height,use_container_width=True,key=key+'quilt')
+left,right=st.columns(2) if display in ('Auto','Dashboard') else (st.container(),st.container())
 with left:
-    f=go.Figure();frequency,n,lag={'Weekly':('W-FRI',12,4),'Daily':('Daily',63,21),'Monthly':('ME',3,1)}[freq];missing=[]
-    st.caption('Arrows point toward the latest observation. Larger markers indicate current positions.')
-    for t in chosen:
-        z=rrg(p[t].loc[:end],benchmark.loc[:end],frequency,n,lag).loc[:end].tail(trail) if not benchmark.empty else pd.DataFrame()
-        z=z.loc[start:end]
-        if z.empty:missing.append(labels[t]);continue
-        add_trail(f,z,labels[t],list(labels).index(t),t in focus,bool(focus),color=color(t),arrows=arrows)
-    f.update_xaxes(rangemode='normal');
-    f.add_vline(x=100,line_dash='dash');f.add_hline(y=100,line_dash='dash');f.update_xaxes(title='Relative Strength');f.update_yaxes(title='Relative Momentum')
-    for x,y,text in [(0,1,'Improving'),(1,1,'Leading'),(0,0,'Lagging'),(1,0,'Weakening')]:f.add_annotation(x=x,y=y,xref='paper',yref='paper',text=text,showarrow=False,xanchor='left' if x==0 else 'right',yanchor='top' if y==1 else 'bottom')
-    show(f,'Relative Rotation Graph — Custom')
-    if missing:st.caption(f'{len(missing)} exposures lack RRG history.')
+    if active is None or active=='Relative Rotation Graph':
+        f=go.Figure();frequency,n,lag={'Weekly':('W-FRI',12,4),'Daily':('Daily',63,21),'Monthly':('ME',3,1)}[freq];missing=[]
+        st.caption('Arrows point toward the latest observation. Larger markers indicate current positions.')
+        for t in chosen:
+            z=rrg(p[t].loc[:end],benchmark.loc[:end],frequency,n,lag).loc[:end].tail(trail) if not benchmark.empty else pd.DataFrame()
+            z=z.loc[start:end] if not z.empty else z
+            if z.empty:missing.append(labels[t]);continue
+            add_trail(f,z,labels[t],list(labels).index(t),t in focus,bool(focus),color=color(t),arrows=arrows)
+        f.update_xaxes(rangemode='normal');
+        f.add_vline(x=100,line_dash='dash');f.add_hline(y=100,line_dash='dash');f.update_xaxes(title='Relative Strength');f.update_yaxes(title='Relative Momentum')
+        for x,y,text in [(0,1,'Improving'),(1,1,'Leading'),(0,0,'Lagging'),(1,0,'Weakening')]:f.add_annotation(x=x,y=y,xref='paper',yref='paper',text=text,showarrow=False,xanchor='left' if x==0 else 'right',yanchor='top' if y==1 else 'bottom')
+        show(f,'Relative Rotation Graph — Custom')
+        if missing:st.caption(f'{len(missing)} exposures lack RRG history.')
 with right:
-    f=go.Figure()
-    if mode=='Historical Rank':
-        dates=pd.date_range(start,end,freq='W-FRI');ranks=pd.DataFrame({dt:returns(p,dt)[period].rank(ascending=False,method='min') for dt in dates}).T
-        for t in chosen:
-            if t in ranks:f.add_scatter(x=ranks.index,y=ranks[t],name=labels[t],mode='lines',line=line_style(t),opacity=opacity(t))
-        f.update_yaxes(autorange='reversed')
-    elif not benchmark.empty:
-        for t in chosen:
-            z=historical(p[t],benchmark,start,end,mode)
-            if z.empty:continue
-            f.add_scatter(x=z.index,y=z[{'Relative Performance':'relative','Absolute Performance':'p','Excess Return':'excess'}[mode]],name=labels[t],mode='lines',line=line_style(t),opacity=opacity(t))
-            if mode=='Absolute Performance':f.add_scatter(x=z.index,y=z.b,name=benchmark_name+' vs '+labels[t],mode='lines',line=dict(color='white',dash='dash'),visible='legendonly')
-        if mode!='Absolute Performance':f.add_hline(y=100 if mode=='Relative Performance' else 0,line_dash='dash',line_color='white')
-        else:
-            z=benchmark.loc[start:end].dropna();
-            if len(z):f.add_scatter(x=z.index,y=z/z.iloc[0]*100,name=benchmark_name,line=dict(color='white',dash='dash'))
-    show(f,'Historical Performance vs. Benchmark' if mode!='Historical Rank' else 'Historical Leadership Rank')
+    if active is None or active=='Historical Performance':
+        f=go.Figure()
+        if mode=='Historical Rank':
+            dates=pd.date_range(start,end,freq='W-FRI');ranks=pd.DataFrame({dt:returns(p,dt)[period].rank(ascending=False,method='min') for dt in dates}).T
+            for t in chosen:
+                if t in ranks:f.add_scatter(x=ranks.index,y=ranks[t],name=labels[t],mode='lines',line=line_style(t),opacity=opacity(t))
+            f.update_yaxes(autorange='reversed')
+        elif not benchmark.empty:
+            for t in chosen:
+                z=historical(p[t],benchmark,start,end,mode)
+                if z.empty:continue
+                f.add_scatter(x=z.index,y=z[{'Relative Performance':'relative','Absolute Performance':'p','Excess Return':'excess'}[mode]],name=labels[t],mode='lines',line=line_style(t),opacity=opacity(t))
+                if mode=='Absolute Performance' and t in focus:
+                    f.add_scatter(x=z.index,y=z.b,name=benchmark_name+' vs '+labels[t],mode='lines',line=dict(color=color(t),dash='dot'),showlegend=False)
+            if mode!='Absolute Performance':f.add_hline(y=100 if mode=='Relative Performance' else 0,line_dash='dash',line_color='white')
+            else:
+                z=benchmark.loc[start:end].dropna();
+                if len(z):f.add_scatter(x=z.index,y=z/z.iloc[0]*100,name=benchmark_name,line=dict(color='white',dash='dash'))
+        if mode=='Absolute Performance':st.caption('Pairwise start dates may differ; dotted benchmark lines match highlighted exposures. White dashed line uses the benchmark’s first available date.')
+        show(f,'Historical Performance vs. Benchmark' if mode!='Historical Rank' else 'Historical Leadership Rank')
 if benchmark.empty:st.warning('Comparison benchmark unavailable. Relative charts require publication of benchmark components; absolute returns remain available.')
 with st.expander('Source instruments and coverage'):
     st.dataframe(pd.DataFrame([{'Exposure':n,'Source identifier':t,'Asset class':group(scope,t)[0] if cat=='asset' else cat,'Subcategory':group(scope,t)[1] if cat=='asset' else '', 'Observations':int(p[t].count()),'Latest':latest[t]} for t,n in labels.items()]),hide_index=True)
