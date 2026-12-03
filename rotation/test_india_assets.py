@@ -3,7 +3,7 @@ import pandas as pd
 from rotation.india_assets import eligibility,horizon_status,candidates,load
 
 def test_basis():
-    r=SimpleNamespace(ticker='GSEC',index_category=None,currency='INR',asset_class='GOVERNMENT_BOND',price_type='TOTAL_RETURN_INDEX')
+    r=SimpleNamespace(ticker='GSEC_10Y',index_category=None,currency='INR',asset_class='GOVERNMENT_BOND',price_type='TOTAL_RETURN_INDEX')
     assert eligibility(r)==('ELIGIBLE','INR total return index')
     r.currency='USD';assert eligibility(r)[0]=='NON_INR'
     r.currency='INR';r.index_category='FACTOR';assert eligibility(r)[0]=='OTHER_ROTATION_CATEGORY'

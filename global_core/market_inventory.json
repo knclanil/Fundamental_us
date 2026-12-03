@@ -23,16 +23,20 @@
   },
   "asset": {
     "VT": "Global Equities",
-    "BNDX": "International Bonds excluding USA \u2014 USD Hedged",
-    "IEF": "US 7\u201310 Year Treasury Bonds",
-    "LQD": "US Dollar Investment Grade Corporate Bonds",
-    "HYG": "US Dollar High Yield Corporate Bonds",
     "GLD": "Gold",
     "DBC": "Diversified Commodity Futures",
     "REET": "Global Listed Real Estate",
-    "BIL": "US Short-Term Treasury Bills",
     "BNDW": "Global Aggregate Bonds \u2014 USD Hedged",
-    "SLV": "Silver"
+    "SLV": "Silver",
+    "URTH": "Developed Market Equities",
+    "VWO": "Emerging Market Equities",
+    "IGF": "Global Infrastructure",
+    "PPLT": "Platinum",
+    "PALL": "Palladium",
+    "EMB": "Emerging Market Sovereign Bonds \u2014 USD",
+    "EMLC": "Emerging Market Local Currency Bonds",
+    "BTC-USD": "Bitcoin",
+    "ETH-USD": "Ethereum"
   },
   "sector": {
     "IXN": "Technology",
@@ -49,7 +53,6 @@
   },
   "factor": {
     "IVLU": "International Value (ex-US)",
-    "IWFG": "US Large Cap Growth",
     "IMTM": "International Momentum excluding USA",
     "IQLT": "International Quality excluding USA",
     "ACWV": "Global Minimum Volatility",

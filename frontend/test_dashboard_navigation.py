@@ -8,6 +8,7 @@ def test_navigation(tmp_path,monkeypatch):
     pytest.importorskip('pyarrow')
     pytest.importorskip('streamlit')
     from streamlit.testing.v1 import AppTest
+    from rotation.dashboard_model import universe
     files={}; groups=[]
     def write(path,frame):
         p=tmp_path/path;p.parent.mkdir(parents=True,exist_ok=True);frame.to_parquet(p,index=False)
@@ -15,17 +16,19 @@ def test_navigation(tmp_path,monkeypatch):
     dates=pd.date_range('2025-01-01','2025-03-31',freq='B')
     for scope in ['Global','USA','India']:
         for cat in ['asset','sector','factor']+(['country'] if scope=='Global' else []):
-            frame=pd.DataFrame({'date':dates,'ticker':'TEST','label':'Test exposure','price':range(100,100+len(dates))})
+            frame=pd.DataFrame({'date':dates,'ticker':next(iter(universe(scope,cat))),'label':'Test exposure','price':range(100,100+len(dates))})
             write(f'{scope}/{cat}/daily-2025.parquet',frame);groups.append({'scope':scope,'category':cat})
     write('overview.parquet',frame)
     (tmp_path/'manifest.json').write_text(json.dumps(dict(schema=1,generation='test',published_at='2025-03-31',groups=groups,files=files,independent_prices=True)))
     monkeypatch.setenv('DASHBOARD_LOCAL',str(tmp_path))
     app=AppTest.from_file(str(Path(__file__).with_name('app.py')),default_timeout=90).run()
-    for market,count in [('Global',4),('USA',3),('India',3),('Wiki',0),('Global',4)]:
+    for market in ['Global','USA','India','Wiki','Global']:
         app.radio[0].set_value(market).run()
-        assert not app.exception
-        assert not app.error
-        assert len(app.multiselect)==count
-        if count:
-            app.multiselect[0].set_value([]).run()
+        assert not app.exception and not app.error
+        if market=='Wiki':continue
+        for cat in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']):
+            app.radio[1].set_value(cat).run()
             assert not app.exception and not app.error
+            assert len(app.multiselect)==1
+        app.multiselect[0].set_value([]).run()
+        assert not app.exception and not app.error
