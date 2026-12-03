@@ -23,7 +23,7 @@ def reader(repo,token,local):return Reader(repo,token,local)
 def secret(k,d):
     try:return st.secrets.get(k,d)
     except (FileNotFoundError,KeyError):return d
-scope=st.radio('Market',['Global','USA','India','Wiki'],horizontal=True,key='market_navigation')
+scope=st.radio('Market',['Global','USA','India','Wiki'],horizontal=True,key='market_navigation',label_visibility='collapsed')
 with st.sidebar:
     st.header('Market navigation')
     for market in ['Global','USA','India','Wiki']:
@@ -45,7 +45,6 @@ if scope=='Wiki':
         else:st.info('Coverage audit requires a new publication.')
     except Exception:st.info('Published coverage audit unavailable.')
     st.stop()
-st.title(scope+' Market Leadership')
 cat=st.radio('Rotation',['country','asset','sector','factor'] if scope=='Global' else ['asset','sector','factor'],format_func=lambda x:x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
 key=scope+':'+cat+':'
 try:
@@ -69,10 +68,10 @@ if scope=='Global' and cat=='asset' and m.get('independent_prices'):
             recovered=[labels[t] for t in labels if raw.reindex(columns=list(labels))[t].count()>before[t]]
     except Exception as exc:st.warning(f'Shared USD history unavailable: {exc}')
 p=raw.reindex(columns=list(labels));p=p.where(p>0)
-if recovered:st.caption('Same-ticker USD history recovered from published USA partition: '+', '.join(recovered))
+
 if p.dropna(how='all').empty:st.warning('No mapped exposures have usable prices. Republish or check source coverage.');st.stop()
 end=p.dropna(how='all').index.max();first=p.dropna(how='all').index.min()
-st.caption(f'As of {end.date()} · {"INR" if scope=="India" else "USD"} · {len(set(raw.columns)-set(labels))} out-of-registry identifiers excluded · Mixed return bases')
+
 if r.warning:st.warning(r.warning)
 if not m.get('independent_prices'):st.warning('Legacy snapshot: republish independent prices.')
 # Durable state survives widget cleanup when navigating.
@@ -85,60 +84,66 @@ def saved(widget, label, name, *args, **kwargs):
     value=widget(label,*args,key=w,on_change=save,**kwargs)
     st.session_state[store]=value
     return value
-toolbar=st.columns(4)
-with toolbar[0].popover('Display / reset'):
+# Reserve toolbar slots before computing analytics; later widgets render in these slots.
+with st.container(key='compact_filters'):
+    date_col, rank_col, bench_col, filter_col = st.columns([1.2, .8, 1.6, 1])
+    hierarchy_col, selection_col, highlight_col, settings_col = st.columns(4)
+    summary_slot=st.empty()
+with date_col.popover('Date range / as-of',use_container_width=True):
+    window=saved(st.selectbox,'Date range','time:window',OPTIONS,index=OPTIONS.index("Last 1 Year"))
+    endpoint=saved(st.selectbox,'As-of date','time:endpoint',['Latest available','Historical date'])
+    if endpoint=='Historical date':end=min(end,pd.Timestamp(saved(st.date_input,'Historical as-of','time:asof',value=end.date())))
+    kwargs={}
+    if window=='Custom Relative':
+        kwargs['n']=saved(st.number_input,'Number','time:n',min_value=1,max_value=120,value=1)
+        kwargs['unit']=saved(st.selectbox,'Units','time:unit',['days','weeks','months','quarters','years'],index=2)
+    if window=='Custom Absolute':
+        kwargs['start']=saved(st.date_input,'History start','time:start',value=(end-pd.DateOffset(years=1)).date())
+        kwargs['finish']=saved(st.date_input,'History end','time:finish',value=end.date())
+rank_menu=rank_col.popover('Ranking',use_container_width=True)
+with rank_menu:
+    period=saved(st.selectbox,'Ranking period','time:period',list(PERIODS),index=6)
+with filter_col.popover('Display / reset',use_container_width=True):
     display=saved(st.selectbox,'Display mode','time:display',['Auto','Dashboard','Focus','Stacked','Expanded'])
     reset=st.button('Reset time filters')
 if reset:
     for k in list(st.session_state):
         if k.startswith(('pref:time:','widget:time:')):del st.session_state[k]
     st.rerun()
-a,b,c=toolbar[1:]
-period=saved(a.selectbox,'Ranking period','time:period',list(PERIODS),index=6)
-window=saved(b.selectbox,'Date range','time:window',OPTIONS,index=OPTIONS.index("Last 1 Year"))
-endpoint=saved(c.selectbox,'As-of date','time:endpoint',['Latest available','Historical date'])
-if endpoint=='Historical date':end=min(end,pd.Timestamp(saved(st.date_input,'Historical as-of','time:asof',value=end.date())))
-kwargs={}
-if window=='Custom Relative':
-    kwargs['n']=saved(st.number_input,'Number','time:n',min_value=1,max_value=120,value=1)
-    kwargs['unit']=saved(st.selectbox,'Units','time:unit',['days','weeks','months','quarters','years'],index=2)
-if window=='Custom Absolute':
-    kwargs['start']=saved(st.date_input,'History start','time:start',value=(end-pd.DateOffset(years=1)).date())
-    kwargs['finish']=saved(st.date_input,'History end','time:finish',value=end.date())
 start,end=resolve(window,end,first,**kwargs)
 if start>end:st.warning('Start must precede end.');st.stop()
 if start<first:st.warning('Requested range begins before published history; some returns are unavailable.')
-st.caption(f'{start.date()} – {end.date()}')
+hierarchy_text=scope+" / "+cat.title()
 source_labels,source_p=labels,p
 proxy={t:t for t in labels}
 if cat=='asset':
-    with st.popover('Asset hierarchy / drill down',use_container_width=False):
+    with hierarchy_col.popover('Asset hierarchy',use_container_width=True):
         cls=saved(st.selectbox,'Asset class',key+'drill_class',['All exposures','All asset classes']+asset_classes(scope,labels))
         sub=None
         if cls not in ('All asset classes','All exposures'):
             sub=saved(st.selectbox,'Subcategory (optional)',key+'direct_sub:'+cls,['All exposures']+subcategories(scope,labels,cls))
-    st.caption(' / '.join([scope+' Assets',cls]+([sub] if sub and sub!='All exposures' else [])))
+    hierarchy_text=' / '.join([scope+' Assets',cls]+([sub] if sub and sub!='All exposures' else []))
     if cls=='All asset classes':labels,p,proxy=level(scope,labels,p)
     elif cls=='All exposures':labels,p,proxy=exposures_level(scope,labels,p)
     elif sub=='All exposures':labels,p,proxy=exposures_level(scope,labels,p,cls)
     else:labels,p,proxy=level(scope,labels,p,cls,sub)
-    with st.expander('Hierarchy data coverage',expanded=False):
-        st.dataframe(pd.DataFrame([{'Level':n,'Representative':proxy[t] or 'Not established','Observations':int(p[t].count())} for t,n in labels.items()]),hide_index=True,use_container_width=True)
     if not labels:st.info('No registered instruments for this subcategory.');st.stop()
     key+=cls+':'+str(sub)+':'
-selcol,focuscol,sortcol=st.columns(3)
-with sortcol.popover('Ranking settings'):
+else:
+    hierarchy_col.caption(cat.title()+' rotation')
+with rank_menu:
     ascending=saved(st.toggle,'Lowest first',key+'sort')
     show_unavailable=saved(st.toggle,'Show unavailable quilt rows',key+'quilt_missing',value=False)
     group_rotation=saved(st.toggle,'Group ranking by rotation',key+'group_rotation',value=False)
-with selcol.popover('Exposure selection',use_container_width=True):
+with selection_col.popover('Exposures',use_container_width=True):
     chosen=saved(st.multiselect,'Search and select exposures',key+'selection',list(labels),default=list(labels),format_func=labels.get)
-with focuscol.popover('Highlight selection',use_container_width=True):
+highlight_menu=highlight_col.popover('Highlight',use_container_width=True)
+with highlight_menu:
     focus=saved(st.multiselect,'Highlight exposures',key+'rrg_focus',list(labels),format_func=labels.get)
     focus=[t for t in focus if t in chosen]
 if not chosen:st.info('Select at least one exposure.');st.stop()
 q=returns(p,end).loc[chosen].sort_values(period,ascending=ascending,na_position='last')
-st.caption(f'{q[period].notna().sum()} / {len(chosen)} selected exposures have returns')
+
 # Read benchmark candidates from the market asset snapshot, not only the current category.
 market_prices=raw.copy()
 if cat!='asset':
@@ -155,15 +160,17 @@ if 'benchmark_price' in d and benchmark_id not in series:
 series={t:v for t,v in series.items() if len(v)>1}
 benchmark=pd.Series(dtype=float)
 choice=None
-if series:
-    opts=[t for t in candidates if t in series]+[t for t in series if t not in candidates]
-    choice=saved(st.selectbox,'Comparison benchmark',scope+':bench',opts,format_func=lambda t:universe(scope,'asset').get(t,benchmark_name if t==benchmark_id else t))
-    benchmark=series[choice];benchmark_name=universe(scope,'asset').get(choice,benchmark_name)
-    st.caption(f'Benchmark: {benchmark_name} · {benchmark.index.min().date()} – {benchmark.index.max().date()}')
+with bench_col.popover('Benchmark',use_container_width=True):
+    if series:
+        opts=[t for t in candidates if t in series]+[t for t in series if t not in candidates]
+        choice=saved(st.selectbox,'Comparison benchmark',scope+':bench',opts,format_func=lambda t:universe(scope,'asset').get(t,benchmark_name if t==benchmark_id else t))
+        benchmark=series[choice];benchmark_name=universe(scope,'asset').get(choice,benchmark_name)
+    if not series:st.info('No benchmark available')
 panels=['Market Leadership','Return Quilt','Relative Rotation Graph','Historical Performance']
-active=saved(st.selectbox,'Focus chart',key+'panel',panels) if display in ('Focus','Expanded') else None
+
 height=620 if display=='Expanded' else 365
-with st.popover('Chart settings'):
+with settings_col.popover('Chart settings',use_container_width=True):
+    active=saved(st.selectbox,'Focus chart',key+'panel',panels) if display in ('Focus','Expanded') else None
     freq=saved(st.selectbox,'RRG frequency','time:freq',['Weekly','Daily','Monthly'])
     trail=saved(st.number_input,'Trail observations','time:trail',min_value=4,max_value=260,value=8)
     mode=saved(st.selectbox,'Historical view','time:mode',['Relative Performance','Absolute Performance','Excess Return','Historical Rank'])
@@ -177,8 +184,8 @@ for t in chosen:
     if proxy[t]==choice and choice is not None and not benchmark.loc[start:end].empty:statuses[t]='Neutral'
 unique=unique_colors(labels)
 quadrants=list(ROTATION_COLORS)
-st.caption(' · '.join(f'{k}: {list(statuses.values()).count(k)}' for k in quadrants))
-with st.popover('Rotation highlighting'):
+summary_slot.caption(f'{hierarchy_text} · {start.date()} – {end.date()} · Rank {period} · {benchmark_name} · {q[period].notna().sum()}/{len(chosen)} returns · Prices as of {end.date()} | '+ ' · '.join(f'{k}: {list(statuses.values()).count(k)}' for k in quadrants))
+with highlight_menu:
     highlighted=saved(st.multiselect,'Highlight quadrants',key+'quadrants',quadrants)
 focus=list(set(focus)|{t for t in chosen if statuses[t] in highlighted})
 if group_rotation:q=q.loc[sorted(q.index,key=lambda t:quadrants.index(statuses[t]))]
@@ -186,7 +193,7 @@ def color(t):return ROTATION_COLORS[statuses[t]] if color_mode=='Rotation Quadra
 def line_style(t):return dict(color=color(t),width=3 if t in focus else 1.5)
 def opacity(t):return 1 if not focus or t in focus else .16
 latest=p.apply(lambda s:s.last_valid_index()); stale=latest.map(lambda x:pd.notna(x) and (pd.Timestamp.today().normalize()-x).days>7)
-st.caption(f'Published: {m.get("published_at","Unknown")} · {latest.isna().sum()} missing · {stale.sum()} older than 7 calendar days (screening, not exchange calendar)')
+
 
 def show(f,title):
     f.update_layout(title=title,height=height,template='plotly_dark',paper_bgcolor='#142131',plot_bgcolor='#142131',margin=dict(l=10,r=10,t=45,b=30),showlegend=legends,legend=dict(font=dict(size=10),orientation='v',x=1,y=1),autosize=True);st.plotly_chart(f,use_container_width=True,key=key+title)
@@ -245,4 +252,10 @@ with right:
         show(f,'Historical Performance vs. Benchmark' if mode!='Historical Rank' else 'Historical Leadership Rank')
 if benchmark.empty:st.warning('Comparison benchmark unavailable. Relative charts require publication of benchmark components; absolute returns remain available.')
 with st.expander('Source instruments and coverage'):
+    st.caption(f'Published: {m.get("published_at","Unknown")} · {latest.isna().sum()} missing · {stale.sum()} older than 7 calendar days · Mixed return bases')
+    st.caption(f'{q[period].notna().sum()} / {len(chosen)} selected exposures have returns · {len(set(raw.columns)-set(source_labels))} out-of-registry identifiers excluded')
+    if recovered:st.caption('Recovered same-ticker USD history: '+', '.join(recovered))
+    if not benchmark.empty:st.caption(f'Benchmark coverage: {benchmark.index.min().date()} – {benchmark.index.max().date()}')
+    if cat=='asset':
+        st.dataframe(pd.DataFrame([{'Level':n,'Representative':proxy[t] or 'Not established','Observations':int(p[t].count())} for t,n in labels.items()]),hide_index=True,use_container_width=True)
     st.dataframe(pd.DataFrame([{'Exposure':n,'Source identifier':t,'Asset class':group(scope,t)[0] if cat=='asset' else cat,'Subcategory':group(scope,t)[1] if cat=='asset' else '', 'Observations':int(source_p[t].count()),'Latest':source_p[t].last_valid_index(), 'Return periods available':int(q.loc[t].notna().sum()) if t in q.index else None, 'Coverage status':'No published prices' if source_p[t].dropna().empty else 'No returns at selected date' if t in q.index and q.loc[t].isna().all() else 'Price history available'} for t,n in source_labels.items()]),hide_index=True)
