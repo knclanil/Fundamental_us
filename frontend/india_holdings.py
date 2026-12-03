@@ -1,53 +1,87 @@
-"""India holdings network; current membership and historical price comparisons."""
+"""India holdings intelligence: full-universe calculation, scoped graph rendering."""
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from rotation.holdings import network
+from rotation.holdings import network, FREQUENCIES
 from rotation.hierarchy import PALETTE
+from rotation.dashboard_model import historical
 
+@st.cache_data(show_spinner='Calculating all verified relationships…',max_entries=8)
+def calculate(mem,prices,indices,benchmark,end,start,frequency):
+    return network(mem,prices,indices,benchmark,end,start,frequency)
 
 def render(reader,ref,manifest):
-    st.caption('India holdings • Current observed constituents; historical prices do not reconstruct past membership. Adjusted company prices versus published index price series; dividend basis may differ.')
+    st.caption('Current observed constituents only • adjusted company prices versus index price series; dividend basis may differ.')
     path='holdings/india-membership.parquet'
     if path not in manifest['files']:
-        st.info('Holdings snapshot not yet published. Run the scheduled acquisition and publication pipeline.');return
+        st.warning('Holdings membership snapshot unavailable. Scheduled warehouse extraction must succeed.');return
     mem=reader.read(ref,manifest,path).dropna(subset=['index_code','isin','symbol'])
     mem=mem[mem.category.str.upper().isin(['SECTOR','FACTOR'])]
-    sectors=mem[mem.category.str.upper().eq('SECTOR')].drop_duplicates('index_code').set_index('index_code').index_name.to_dict()
-    if not sectors:st.warning('No verified sector memberships.');return
-    a,b,c=st.columns(3)
-    sector=a.selectbox('Sector',list(sectors),format_func=sectors.get)
-    selected=mem[mem.index_code.eq(sector)]
-    mem=mem[mem['isin'].isin(selected['isin'])]
-    paths=[k for k in manifest['files'] if k.startswith('holdings/india-prices-')]
-    if not paths:st.warning('Company price history unavailable.');return
-    raw=pd.concat([reader.read(ref,manifest,k) for k in paths]);raw=raw[raw.ticker.isin(mem.symbol)]
+    def load(prefix):
+        parts=[reader.read(ref,manifest,k) for k in manifest['files'] if k.startswith(prefix)]
+        if not parts:return pd.DataFrame()
+        d=pd.concat(parts);d.date=pd.to_datetime(d.date)
+        return d
+    raw=load('holdings/india-prices-');d=load(('India/sector/daily-','India/factor/daily-','India/asset/daily-'))
+    if raw.empty or d.empty or mem.empty:st.warning('Verified memberships or price history unavailable.');return
     prices=raw.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').sort_index()
-    paths=[k for k in manifest['files'] if k.startswith(('India/sector/daily-','India/factor/daily-','India/asset/daily-'))]
-    if not paths:st.warning('Index history unavailable.');return
-    d=pd.concat([reader.read(ref,manifest,k) for k in paths]);d.date=pd.to_datetime(d.date)
     indices=d.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').sort_index()
     if 'NIFTY_500' not in indices and 'benchmark_price' in d:indices['NIFTY_500']=d.groupby('date').benchmark_price.first()
     options=[x for x in ['NIFTY_TOTAL_MARKET','NIFTY_500'] if x in indices and indices[x].notna().any()]
     if not options:st.warning('Market benchmark unavailable.');return
-    benchmark=b.selectbox('Market benchmark',options)
-    end=pd.Timestamp(c.date_input('As of',indices.index.max().date(),min_value=indices.index.min().date(),max_value=indices.index.max().date()))
-    nodes,edges=network(mem,prices,indices,benchmark,end)
-    focus=st.selectbox('Highlight sector-relative rotation',['All','Leading','Improving','Weakening','Lagging','Neutral','Unavailable'])
-    target='index:'+sector
-    matching={e['company'] for e in edges if e['index']==target and (focus=='All' or e['status']==focus)}
-    groups=[[k for k,v in nodes.items() if v['kind']==kind] for kind in ['Sector','Company','Factor']]
-    pos={k:(x,1-(i+.5)/len(g)) for x,g in enumerate(groups) for i,k in enumerate(g)}
-    fig=go.Figure()
-    for e in edges:
-        u,v=e['company'],e['index'];x,y=pos[u];xx,yy=pos[v]
-        fig.add_trace(go.Scatter(x=[x,xx],y=[y,yy],mode='lines',line=dict(color=PALETTE[e['status']],width=2),opacity=0.75 if u in matching else .12,hoverinfo='skip',showlegend=False))
-    for kind,g in zip(['Sector','Company','Factor'],groups):
-        fig.add_trace(go.Scatter(x=[pos[k][0] for k in g],y=[pos[k][1] for k in g],mode='markers+text',text=[nodes[k]['name'] for k in g],textposition='middle right',marker=dict(size=12 if kind=='Company' else 20,symbol={'Company':'circle','Sector':'diamond','Factor':'hexagon'}[kind],color=[PALETTE[nodes[k]['status']] for k in g],opacity=[1 if kind!='Company' or k in matching else .2 for k in g]),hovertext=[f"{nodes[k]['name']} | {nodes[k]['status']} vs market" for k in g],hoverinfo='text',name=kind))
-    fig.update_layout(height=max(600,min(1600,len(groups[1])*25)),template='plotly_dark',xaxis=dict(visible=False,range=[-.2,2.9]),yaxis=dict(visible=False),margin=dict(l=10,r=10,t=10,b=10),dragmode='pan')
-    st.plotly_chart(fig,use_container_width=True)
-    st.caption('Node colors: market-relative rotation. Edge colors: company relative to connected index. Weekly 12/4. Gray = unavailable; highlighted companies match selected sector-relative quadrant.')
-    if nodes:
-        node=st.selectbox('Inspect node',list(nodes),format_func=lambda k:nodes[k]['name'])
-        st.write(nodes[node]);st.dataframe(pd.DataFrame([dict(relationship=nodes[e['index']]['name'] if node==e['company'] else nodes[e['company']]['name'],rotation=e['status'],relative_strength=e['rs'],relative_momentum=e['rm'],excess_return_pp=e['excess']) for e in edges if node in (e['company'],e['index'])]),hide_index=True)
-    st.caption(f'Coverage: {len(groups[1])} companies; {len(edges)} verified index relationships; {sum(nodes[k]["status"]!="Unavailable" for k in groups[1])} companies with market rotation.')
+    a,b,c,e=st.columns(4)
+    benchmark=b.selectbox('Benchmark',options);last=indices[benchmark].last_valid_index();first=indices[benchmark].first_valid_index()
+    end=pd.Timestamp(c.date_input('As of',last.date(),min_value=first.date(),max_value=last.date()))
+    period=a.selectbox('Return period',['3M','1D','1W','1M','6M','YTD','1Y','3Y','5Y','Custom'])
+    offsets={'1D':pd.offsets.BDay(1),'1W':pd.DateOffset(weeks=1),'1M':pd.DateOffset(months=1),'3M':pd.DateOffset(months=3),'6M':pd.DateOffset(months=6),'1Y':pd.DateOffset(years=1),'3Y':pd.DateOffset(years=3),'5Y':pd.DateOffset(years=5)}
+    start=pd.Timestamp(end.year-1,12,31) if period=='YTD' else pd.Timestamp(a.date_input('Start',min(end.date(),(end-pd.DateOffset(months=3)).date()),max_value=end.date())) if period=='Custom' else end-offsets[period]
+    if period=='1D':
+        prior=indices[benchmark].dropna().loc[:end];start=prior.index[-2] if len(prior)>1 else start
+    frequency=e.selectbox('Rotation frequency',list(FREQUENCIES),index=1)
+    nodes,edges=calculate(mem,prices,indices,benchmark,end,start,frequency)
+    if not nodes:st.warning('No valid graph relationships.');return
+    companies=[k for k,v in nodes.items() if v['kind']=='Company'];indexes=[k for k in nodes if k not in companies]
+    a,b,c=st.columns(3)
+    focus=a.multiselect('Sector / factor focus',indexes,format_func=lambda k:nodes[k]['name'])
+    mode=b.selectbox('Highlight',['All','Leading','Improving','Weakening','Lagging','Neutral','Unavailable','Emerging leadership','Deteriorating leadership'])
+    basis=c.selectbox('Highlight basis',['Market','Sector','Factor'])
+    relevant=[x for x in edges if (not focus or x['index'] in focus)]
+    candidates={x['company'] for x in relevant}
+    def matches(x):
+        q=x['status'];iq=nodes[x['index']]['status']
+        if mode=='Emerging leadership':return q in ('Leading','Improving') and iq in ('Lagging','Weakening')
+        if mode=='Deteriorating leadership':return q in ('Lagging','Weakening') and iq in ('Leading','Improving')
+        return q==mode
+    if mode=='All':active=candidates
+    elif basis=='Market' and mode in PALETTE:active={k for k in candidates if nodes[k]['status']==mode}
+    else:active={x['company'] for x in relevant if (basis=='Market' or nodes[x['index']]['kind']==basis) and matches(x)}
+    ordered=sorted(candidates,key=lambda k:(k not in active,nodes[k]['name']))
+    size=st.selectbox('Companies per graph page',[50,100,200],index=1);page=st.number_input('Graph page',1,max(1,(len(ordered)+size-1)//size),1)
+    visible=set(ordered[(page-1)*size:page*size]);links=[x for x in edges if x['company'] in visible];visible|={x['index'] for x in links}
+    fig=go.Figure();pos={}
+    for i,kind in enumerate(['Sector','Company','Factor']):
+        group=sorted((k for k in visible if nodes[k]['kind']==kind),key=lambda k:(nodes[k]['status'],nodes[k]['name']))
+        for j,k in enumerate(group):pos[k]=(i,1-(j+.5)/len(group))
+    for status,color in PALETTE.items():
+        for bright in (True,False):
+            xs=[];ys=[]
+            for x in links:
+                if x['status']!=status or (x['company'] in active)!=bright:continue
+                u,v=pos[x['company']],pos[x['index']];xs.extend([u[0],v[0],None]);ys.extend([u[1],v[1],None])
+            if xs:fig.add_scatter(x=xs,y=ys,mode='lines',line=dict(color=color,width=1.5),opacity=.7 if bright else .12,hoverinfo='skip',showlegend=False)
+    for kind,symbol in [('Sector','circle'),('Company','circle'),('Factor','hexagon')]:
+        g=[k for k in pos if nodes[k]['kind']==kind]
+        fig.add_scatter(x=[pos[k][0] for k in g],y=[pos[k][1] for k in g],mode='markers+text' if kind!='Company' or len(g)<=35 else 'markers',text=[nodes[k]['name'] for k in g],textposition='middle right',customdata=g,hovertext=[f"{nodes[k]['name']} | {nodes[k]['status']} | Return: {nodes[k]['return_pct']}%" for k in g],hoverinfo='text',name=kind,marker=dict(symbol=symbol,size=10 if kind=='Company' else 20,color=[PALETTE[nodes[k]['status']] for k in g],opacity=[1 if kind!='Company' or k in active else .2 for k in g]))
+    fig.update_layout(height=760,template='plotly_dark',xaxis=dict(tickvals=[0,1,2],ticktext=['Sectors','Holdings','Factors'],range=[-.25,2.65]),yaxis=dict(visible=False),margin=dict(l=10,r=10,t=10,b=30),dragmode='pan',clickmode='event+select')
+    st.caption(f'{len(companies)} companies calculated • {len(edges)} verified relationships • {len(active)} highlighted • {sum(nodes[k]["status"]!="Unavailable" for k in companies)} with market rotation. Graph paginated, calculations are not.')
+    st.caption('Node color = market rotation; edge color = rotation relative to connected index. '+ ' | '.join(PALETTE))
+    selection=st.plotly_chart(fig,use_container_width=True,on_select='rerun',selection_mode='points',key='holdings_graph')
+    points=selection.selection.points;selected=points[0].get('customdata') if points else None
+    keys=list(nodes);node=st.selectbox('Inspect node',keys,index=keys.index(selected) if selected in keys else 0,format_func=lambda k:nodes[k]['name'])
+    st.dataframe(pd.DataFrame([nodes[node]]),hide_index=True)
+    related=[dict(relationship=nodes[x['index'] if node==x['company'] else x['company']]['name'],**x) for x in edges if node in (x['company'],x['index'])]
+    st.dataframe(pd.DataFrame(related).drop(columns=['company','index'],errors='ignore'),hide_index=True)
+    ticker=nodes[node]['ticker'];p=(prices if node in companies else indices).get(ticker)
+    if p is not None:
+        h=historical(p,indices[benchmark],start,end,'relative');st.line_chart(h[['relative']] if not h.empty else h)
+    table=pd.DataFrame.from_dict(nodes,orient='index');st.download_button('Download all node performance',table.to_csv().encode(),'holdings-performance.csv');st.download_button('Download all relationship performance',pd.DataFrame(edges).to_csv(index=False).encode(),'holdings-relationships.csv')
