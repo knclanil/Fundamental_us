@@ -17,14 +17,14 @@ def render(reader,ref,manifest,scope="India"):
         st.warning('Holdings membership snapshot unavailable. Scheduled warehouse extraction must succeed.');return
     mem=reader.read(ref,manifest,path).dropna(subset=['index_code','isin','symbol'])
     mem=mem[mem.category.str.upper().isin(['SECTOR','FACTOR','COUNTRY'])]
-    def load(prefix,columns=None):
-        parts=[reader.read(ref,manifest,k,columns=columns) for k in manifest['files'] if k.startswith(prefix)]
+    def load(prefix,columns=None,optional_columns=()):
+        parts=[reader.read(ref,manifest,k,columns=columns,optional_columns=optional_columns) for k in manifest['files'] if k.startswith(prefix)]
         if not parts:return pd.DataFrame()
         d=pd.concat(parts);d.date=pd.to_datetime(d.date)
         return d
     prefix=f'holdings/{scope.lower()}-prices-'
     if scope!='India' and any(k.startswith('holdings/us-shared-prices-') for k in manifest['files']):prefix='holdings/us-shared-prices-'
-    raw=load(prefix,['ticker','date','price']);d=load(tuple(f'{scope}/{k}/daily-' for k in ('sector','factor','asset','country')),['ticker','date','price','benchmark_price'])
+    raw=load(prefix,['ticker','date','price']);d=load(tuple(f'{scope}/{k}/daily-' for k in ('sector','factor','asset','country')),['ticker','date','price'],optional_columns=['benchmark_price'])
     if not raw.empty:raw=raw[raw.ticker.isin(mem.symbol)]
     if d.empty or mem.empty:st.warning('Verified memberships or price history unavailable.');return
     if raw.empty:raw=pd.DataFrame({'date':pd.Series(dtype='datetime64[ns]'),'ticker':pd.Series(dtype=str),'price':pd.Series(dtype=float)})

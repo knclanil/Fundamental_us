@@ -33,3 +33,6 @@ def test_navigation(tmp_path,monkeypatch):
             assert {prefix+'selection',prefix+'rrg_focus'} <= {w.key for w in app.multiselect}
         app.multiselect(key='widget:'+market+':'+cat+':selection').set_value([]).run()
         assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])
+        app.radio(key=market+"rotation").set_value('holdings').run()
+        assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])
+        assert any('Holdings membership snapshot unavailable' in w.value for w in app.warning)
