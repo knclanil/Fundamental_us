@@ -52,6 +52,18 @@ def build(source, destination):
             for year,part in hp_ind.groupby(hp_ind.date.dt.year):
                 write(f'holdings/india-prices-{year}.parquet',part)
 
+    from rotation.international_holdings import memberships
+    portfolios=read_kg('usa_portfolios'); us_prices=read_kg('usa_holding_prices')
+    for scope in ('USA','Global'):
+        mem=memberships(portfolios,scope)
+        if mem.empty:continue
+        prefix=scope.lower()
+        write(f'holdings/{prefix}-membership.parquet',mem)
+        if not us_prices.empty:
+            q=us_prices[us_prices.ticker.isin(mem.symbol)].copy()
+            q['date']=pd.to_datetime(q.date)
+            for year,part in q.groupby(q.date.dt.year):write(f'holdings/{prefix}-prices-{year}.parquet',part)
+
     usa=pd.read_csv(Path(__file__).resolve().parents[1]/'data/IWV_holdings.csv',skiprows=9,dtype=str)
     holdings=pd.concat([holdings,domestic(india,usa)],ignore_index=True)
     stars=[]; rotations=[]

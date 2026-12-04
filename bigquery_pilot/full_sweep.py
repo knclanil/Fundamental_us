@@ -31,6 +31,8 @@ def run(prices_only=False):
         # Prioritize Global, then reserve a separate USA/India ETF slice.
         store.run_budget=min(limit,store.bytes+gib)
         run_market(store,prices_only=prices_only)
+        store.run_budget=min(limit,store.bytes+512*1024**2)
+        report['international_holdings_extraction']=extract(store,evidence,usa_only=True)
         store.run_budget=min(limit,store.bytes+128*1024**2)
         publish_views(store)
         store.run_budget=min(limit,store.bytes+384*1024**2)

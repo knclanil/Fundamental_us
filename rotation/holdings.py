@@ -28,12 +28,13 @@ def network(membership,prices,indices,benchmark,end,start=None,frequency='Weekly
     def calc(p,q):return metric(p,q,end,n,m,start,freq)
     for r in membership.dropna(subset=['isin','symbol','index_code']).drop_duplicates(['isin','index_code']).itertuples():
         kind=str(r.category).upper()
-        if kind not in ('SECTOR','FACTOR'):continue
+        if kind not in ('SECTOR','FACTOR','COUNTRY'):continue
         c='company:'+r.isin;k='index:'+r.index_code
-        p=prices.get(r.symbol,empty);q=indices.get(r.index_code,empty)
+        proxy=getattr(r,"proxy",r.index_code); proxy=proxy if pd.notna(proxy) else r.index_code
+        p=prices.get(r.symbol,empty);q=indices.get(proxy,empty)
         if c not in nodes:nodes[c]=dict(name=r.name,kind='Company',ticker=r.symbol,**calc(p,b))
-        if k not in nodes:nodes[k]=dict(name=r.index_name,kind=kind.title(),ticker=r.index_code,**calc(q,b))
-        edges.append(dict(company=c,index=k,**calc(p,q)))
+        if k not in nodes:nodes[k]=dict(name=r.index_name,kind=kind.title(),ticker=proxy,**calc(q,b))
+        edges.append(dict(company=c,index=k,relationship=getattr(r,"relationship","Reported index membership"),**calc(p,q)))
     return nodes,edges
 
 PERFORMANCE_PERIODS=('1D','1W','1M','3M','6M','YTD','1Y')
