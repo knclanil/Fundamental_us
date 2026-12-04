@@ -54,7 +54,7 @@ try:
         render(r,ref,m,scope);st.stop()
     paths=sorted(k for k in m['files'] if k.startswith(f'{scope}/{cat}/daily-'))
     if not paths:st.warning('No published history for this category. Republish warehouse data.');st.stop()
-    d=pd.concat([r.read(ref,m,k) for k in paths],ignore_index=True)
+    d=pd.concat([r.read(ref,m,k,columns=["date","ticker","price","benchmark_price"]) for k in paths],ignore_index=True)
 except Exception as e:st.error(str(e));st.stop()
 labels=universe(scope,cat);d['date']=pd.to_datetime(d.date,errors='coerce');d['price']=pd.to_numeric(d.price,errors='coerce');d=d.dropna(subset=['date','ticker']);raw=d.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').sort_index();
 # Shared USD instruments may already be present in the USA asset partition of the same immutable snapshot.
@@ -63,7 +63,7 @@ if scope=='Global' and cat=='asset' and m.get('independent_prices'):
     try:
         shared_paths=sorted(k for k in m['files'] if k.startswith('USA/asset/daily-'))
         if shared_paths:
-            sd=pd.concat([r.read(ref,m,k) for k in shared_paths],ignore_index=True)
+            sd=pd.concat([r.read(ref,m,k,columns=["date","ticker","price"]) for k in shared_paths],ignore_index=True)
             sd['date']=pd.to_datetime(sd.date,errors='coerce');sd['price']=pd.to_numeric(sd.price,errors='coerce')
             other=sd.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').where(lambda x:x>0)
             before=raw.reindex(columns=list(labels)).count()
@@ -152,7 +152,7 @@ market_prices=raw.copy()
 if cat!='asset':
     asset_paths=sorted(k for k in m['files'] if k.startswith(f'{scope}/asset/daily-'))
     if asset_paths:
-        ad=pd.concat([r.read(ref,m,k) for k in asset_paths],ignore_index=True)
+        ad=pd.concat([r.read(ref,m,k,columns=["date","ticker","price"]) for k in asset_paths],ignore_index=True)
         ad['date']=pd.to_datetime(ad.date);ad['price']=pd.to_numeric(ad.price,errors='coerce')
         market_prices=market_prices.combine_first(ad.pivot_table(index='date',columns='ticker',values='price',aggfunc='last'))
 benchmark_id,benchmark_name=BENCH[scope]

@@ -8,6 +8,8 @@ if [[ -n "$old" ]]; then
   previous=$(git show FETCH_HEAD:manifest.json | python -c 'import json,sys;print(json.load(sys.stdin)["generation"])')
   current=$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["generation"])' "$source_dir/manifest.json")
   [[ "$previous" != "$current" ]] || exit 0
+  # Do not replace a previously available holdings market with an absent extraction.
+  git show FETCH_HEAD:manifest.json | python -c 'import json,sys; old=json.load(sys.stdin)["files"]; new=json.load(open(sys.argv[1]))["files"]; missing=[k for k in old if k.endswith("-membership.parquet") and k not in new]; assert not missing, f"Missing previously published memberships: {missing}"; prefixes={"india":("holdings/india-prices-",),"usa":("holdings/usa-prices-","holdings/us-shared-prices-"),"global":("holdings/global-prices-","holdings/us-shared-prices-")}; lost=[m for m,p in prefixes.items() if any(k.startswith(p) for k in old) and not any(k.startswith(p) for k in new)]; assert not lost, f"Missing previously published price partitions: {lost}"' "$source_dir/manifest.json"
 fi
 index=$(mktemp); rm "$index"; trap 'rm -f "$index"' EXIT
 export GIT_INDEX_FILE="$index"

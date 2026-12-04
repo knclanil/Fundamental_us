@@ -35,7 +35,7 @@ class Reader:
                     raise RuntimeError(reason) from e
             return self.last
     def read(self,ref,m,path,columns=None):
-        meta=m['files'][path];key=(m['generation'],path)
+        meta=m['files'][path];key=(meta['sha256'],meta['bytes'])
         with self.lock:
             if key in self.cache:
                 self.hits+=1;b=self.cache.pop(key);self.cache[key]=b

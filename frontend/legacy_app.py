@@ -50,10 +50,14 @@ h=st.sidebar.selectbox('Horizon',['intermediate','tactical','strategic']); trail
 day=pd.Timestamp(st.sidebar.date_input('Observation date',pd.Timestamp(g['last']).date(),min_value=pd.Timestamp(g['first']).date(),max_value=pd.Timestamp(g['last']).date()))
 if day.date()==pd.Timestamp(g['last']).date():latest=r.read(ref,m,base+'/current.parquet')
 else:
-    z=r.read(ref,m,f'{base}/daily-{day.year}.parquet');z=z[z.date<=day]
+    z=pd.concat([r.read(ref,m,k) for k in m['files'] if k.startswith(f'{base}/daily-{day.year}')],ignore_index=True);z=z[z.date<=day]
     if z.empty:st.info('No observations in selected year before date');st.stop()
     latest=z.sort_values('date').groupby('ticker').tail(1).copy()
-a=r.read(ref,m,base+'/weekly.parquet');a=a[a.date<=day]
+if base+'/weekly.parquet' in m['files']:a=r.read(ref,m,base+'/weekly.parquet')
+else:
+    a=pd.concat([r.read(ref,m,k) for k in m['files'] if k.startswith(base+'/daily-')],ignore_index=True).sort_values('date')
+    a=a.assign(week=a.date.dt.to_period('W-FRI')).groupby(['ticker','week'],sort=False).tail(1).drop(columns='week')
+a=a[a.date<=day]
 st.caption(f"Benchmark: {latest.benchmark.iloc[0]} | {', '.join(sorted(latest.return_basis.unique()))} | {latest.date.max().date()} | {len(latest)}/{g['instruments']} instruments")
 cols=['ticker','label','date','return_basis','return_1m','return_3m','return_6m','return_1y',h+'_rs',h+'_rm','score','score_change',h+'_quadrant','trend']
 if 'asset_class' in latest:cols.insert(2,'asset_class')

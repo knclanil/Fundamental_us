@@ -5,7 +5,7 @@ import pandas as pd
 
 def build(source, destination):
     source=Path(source); destination=Path(destination)
-    d=pd.read_csv(source,parse_dates=['date'])
+    d=pd.read_csv(source,parse_dates=['date'],low_memory=False,dtype={'scope':str,'category':str,'ticker':str,'benchmark':str,'independent_prices':'boolean'})
     keys=['scope','category','ticker','date']
     if d.empty or d[keys].isna().any().any() or d.duplicated(keys).any(): raise ValueError('Invalid rotation keys')
     if not {'Global','USA','India'}.issubset(set(d.scope)): raise ValueError('Missing market; retain previous publication')
@@ -13,31 +13,45 @@ def build(source, destination):
         if set(d.loc[d.scope==scope,'benchmark'])!={b}: raise ValueError('Unexpected benchmark')
     destination.mkdir(parents=True,exist_ok=False)
     files={}; groups=[]; summaries=[]
-    def write(name,frame):
+    file_limit=int(os.getenv("DASHBOARD_MAX_FILE_MIB","90"))*1024**2
+    total_limit=int(os.getenv("DASHBOARD_MAX_SNAPSHOT_MIB","500"))*1024**2
+    if not 0<file_limit<=90*1024**2 or total_limit<=0:raise ValueError("Invalid publication budgets")
+    def write(name,frame,split=False):
         p=destination/name;p.parent.mkdir(parents=True,exist_ok=True)
-        frame.to_parquet(p,index=False,compression='zstd')
-        files[name]={'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
+        frame.to_parquet(p,index=False,compression='zstd',compression_level=9)
+        size=p.stat().st_size
+        if size>file_limit:
+            p.unlink()
+            if not split or len(frame)<2:raise ValueError(f'File exceeds safe limit: {name} ({size} bytes)')
+            mid=len(frame)//2
+            for i,part in enumerate((frame.iloc[:mid],frame.iloc[mid:])):
+                write(name.removesuffix('.parquet')+f'-{i}.parquet',part,True)
+            return
+        with p.open('rb') as stream: digest=hashlib.file_digest(stream,'sha256').hexdigest()
+        files[name]={'bytes':size,'sha256':digest,'rows':len(frame)}
     for (scope,cat),a in d.groupby(['scope','category']):
         if not str(cat).isalnum(): raise ValueError('Invalid category')
         base=f'{scope}/{cat}';a=a.sort_values('date');latest=a.groupby('ticker',sort=False).tail(1)
         groups.append({'scope':scope,'category':cat,'first':str(a.date.min().date()),'last':str(a.date.max().date()),'instruments':int(a.ticker.nunique()),'current':len(latest)})
         summaries.append(latest)
         write(base+'/current.parquet',latest)
-        weekly=a.assign(week=a.date.dt.to_period('W-FRI')).groupby(['ticker','week'],sort=False).tail(1).drop(columns='week')
-        write(base+'/weekly.parquet',weekly)
-        for year,z in a.groupby(a.date.dt.year):write(f'{base}/daily-{year}.parquet',z)
+        for year,z in a.groupby(a.date.dt.year):write(f'{base}/daily-{year}.parquet',z.sort_values(['ticker','date']),True)
     write('overview.parquet',pd.concat(summaries,ignore_index=True))
     extras=[]
     for p in sorted(source.parent.glob('v30_*.csv.gz')):
         name=p.name.removeprefix('v30_').removesuffix('.csv.gz')
-        write('intelligence/'+name+'.parquet',pd.read_csv(p));extras.append(name)
+        write('intelligence/'+name+'.parquet',pd.read_csv(p,low_memory=False));extras.append(name)
     from frontend.knowledge import build as build_graph, domestic, derived_prices, HORIZONS
     from frontend.star import BENCH
     from frontend.knowledge import ORDER
     import numpy as np
+    kg_cache={}
     def read_kg(name):
+        if name in kg_cache:return kg_cache[name].copy()
         p=source.parent/('kg_'+name+'.csv.gz')
-        try:return pd.read_csv(p,dtype={'ticker':str,'symbol':str,'isin':str})
+        try:
+            kg_cache[name]=pd.read_csv(p,dtype={'ticker':str,'symbol':str,'isin':str},low_memory=False)
+            return kg_cache[name].copy()
         except (FileNotFoundError,pd.errors.EmptyDataError):return pd.DataFrame()
     hp=source.parent/'v30_star_holdings.csv.gz'
     if not hp.exists():hp=source.parent/'v30_holdings.csv.gz'
@@ -50,19 +64,22 @@ def build(source, destination):
             hp_ind['date']=pd.to_datetime(hp_ind.date)
             hp_ind=hp_ind[hp_ind.ticker.isin(india.symbol)]
             for year,part in hp_ind.groupby(hp_ind.date.dt.year):
-                write(f'holdings/india-prices-{year}.parquet',part)
+                write(f'holdings/india-prices-{year}.parquet',part[['ticker','date','price']].sort_values(['ticker','date']),True)
 
     from rotation.international_holdings import memberships
     portfolios=read_kg('usa_portfolios'); us_prices=read_kg('usa_holding_prices')
+    shared_symbols=set()
     for scope in ('USA','Global'):
         mem=memberships(portfolios,scope)
         if mem.empty:continue
         prefix=scope.lower()
         write(f'holdings/{prefix}-membership.parquet',mem)
-        if not us_prices.empty:
-            q=us_prices[us_prices.ticker.isin(mem.symbol)].copy()
-            q['date']=pd.to_datetime(q.date)
-            for year,part in q.groupby(q.date.dt.year):write(f'holdings/{prefix}-prices-{year}.parquet',part)
+        shared_symbols.update(mem.symbol)
+    if shared_symbols and not us_prices.empty:
+        q=us_prices.loc[us_prices.ticker.isin(shared_symbols),['ticker','date','price']].copy()
+        q['date']=pd.to_datetime(q.date)
+        for year,part in q.groupby(q.date.dt.year):
+            write(f'holdings/us-shared-prices-{year}.parquet',part.sort_values(['ticker','date']),True)
 
     usa=pd.read_csv(Path(__file__).resolve().parents[1]/'data/IWV_holdings.csv',skiprows=9,dtype=str)
     holdings=pd.concat([holdings,domestic(india,usa)],ignore_index=True)
@@ -94,8 +111,7 @@ def build(source, destination):
     for i,name in enumerate(('relationship_nodes','relationship_edges','fact_membership','relationship_coverage')):
         write('intelligence/'+name+'.parquet',pd.concat([x[i] for x in stars],ignore_index=True));extras.append(name)
     write('intelligence/kg_rotation.parquet',pd.DataFrame(rotations));extras.append('kg_rotation')
-    if sum(v['bytes'] for v in files.values())>100*1024**2:raise ValueError('Snapshot exceeds 100 MiB')
-    manifest={'schema':1,'generation':hashlib.sha256(d.to_csv(index=False).encode()).hexdigest(),'published_at':pd.Timestamp.now(tz='UTC').isoformat(),'groups':groups,'files':files}
+    manifest={'schema':1,'generation':hashlib.sha256(pd.util.hash_pandas_object(d,index=False).values.tobytes()).hexdigest(),'published_at':pd.Timestamp.now(tz='UTC').isoformat(),'groups':groups,'files':files}
     coverage=source.parent/'rotation_coverage_v20.json'
     if coverage.exists():
         manifest['coverage']=json.loads(coverage.read_text())
@@ -111,7 +127,12 @@ def build(source, destination):
     report.to_csv(source.parent/'instrument_completeness.csv',index=False)
     write('coverage/instruments.parquet',report)
     manifest['instrument_audit']='coverage/instruments.parquet'
-    if sum(v['bytes'] for v in files.values())>100*1024**2:raise ValueError('Snapshot exceeds 100 MiB')
+    total=sum(v['bytes'] for v in files.values())
+    storage={'total_bytes':total,'limit_bytes':total_limit,'file_limit_bytes':file_limit,'files':files}
+    (source.parent/'publication_storage.json').write_text(json.dumps(storage,indent=2))
+    print(f'Snapshot: {len(files)} files, {total/1024**2:.2f} MiB')
+    if total>total_limit:raise ValueError(f'Snapshot exceeds configured budget: {total/1024**2:.2f} MiB')
+    manifest['storage']={k:v for k,v in storage.items() if k!='files'}
     manifest['intelligence']=extras
     manifest['generation']=hashlib.sha256(json.dumps(files,sort_keys=True).encode()+manifest['generation'].encode()).hexdigest()
     (destination/'manifest.json').write_text(json.dumps(manifest,indent=2))
