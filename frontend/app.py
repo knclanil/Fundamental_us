@@ -54,7 +54,7 @@ try:
         render(r,ref,m,scope);st.stop()
     paths=sorted(k for k in m['files'] if k.startswith(f'{scope}/{cat}/daily-'))
     if not paths:st.warning('No published history for this category. Republish warehouse data.');st.stop()
-    d=pd.concat([r.read(ref,m,k,columns=["date","ticker","price","benchmark_price"]) for k in paths],ignore_index=True)
+    d=pd.concat([r.read(ref,m,k,columns=["date","ticker","price"],optional_columns=["benchmark_price"]) for k in paths],ignore_index=True)
 except Exception as e:st.error(str(e));st.stop()
 labels=universe(scope,cat);d['date']=pd.to_datetime(d.date,errors='coerce');d['price']=pd.to_numeric(d.price,errors='coerce');d=d.dropna(subset=['date','ticker']);raw=d.pivot_table(index='date',columns='ticker',values='price',aggfunc='last').sort_index();
 # Shared USD instruments may already be present in the USA asset partition of the same immutable snapshot.

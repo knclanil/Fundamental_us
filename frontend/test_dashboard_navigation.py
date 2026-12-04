@@ -24,12 +24,12 @@ def test_navigation(tmp_path,monkeypatch):
     app=AppTest.from_file(str(Path(__file__).with_name('app.py')),default_timeout=90).run()
     for market in ['Global','USA','India','Wiki','Global']:
         app.radio(key="market_navigation").set_value(market).run()
-        assert not app.exception and not app.error
+        assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])
         if market=='Wiki':continue
         for cat in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']):
             app.radio(key=market+"rotation").set_value(cat).run()
-            assert not app.exception and not app.error
+            assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])
             prefix='widget:'+market+':'+cat+(':All exposures:None:' if cat=='asset' else ':')
             assert {prefix+'selection',prefix+'rrg_focus'} <= {w.key for w in app.multiselect}
         app.multiselect(key='widget:'+market+':'+cat+':selection').set_value([]).run()
-        assert not app.exception and not app.error
+        assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])

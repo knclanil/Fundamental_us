@@ -32,3 +32,15 @@ def test_content_cache_reused_across_generations(tmp_path):
         p.unlink()
         r.read('local',{'generation':'b','files':{'y':meta}},'y')
     assert r.hits==1 and r.misses==1
+
+@pytest.mark.parametrize('has_benchmark',[False,True])
+def test_optional_price_projection(tmp_path,has_benchmark):
+    pytest.importorskip('pyarrow')
+    frame=pd.DataFrame({'date':pd.to_datetime(['2026-01-01']),'ticker':['VTI'],'price':[100.]})
+    if has_benchmark:frame['benchmark_price']=99.
+    p=tmp_path/'prices.parquet';frame.to_parquet(p,index=False)
+    b=p.read_bytes();m={'files':{p.name:{'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}}}
+    r=Reader(local=str(tmp_path))
+    pd.testing.assert_frame_equal(r.read('local',m,p.name,columns=['date','ticker','price'],optional_columns=['benchmark_price']),frame)
+    with pytest.raises(Exception,match='missing_required'):
+        r.read('local',m,p.name,columns=['missing_required'],optional_columns=['benchmark_price'])

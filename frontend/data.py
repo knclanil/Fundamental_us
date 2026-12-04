@@ -34,7 +34,7 @@ class Reader:
                     if not reason:reason='Invalid manifest' if isinstance(e,ValueError) else 'GitHub or local data retrieval failed'
                     raise RuntimeError(reason) from e
             return self.last
-    def read(self,ref,m,path,columns=None):
+    def read(self,ref,m,path,columns=None,optional_columns=()):
         meta=m['files'][path];key=(meta['sha256'],meta['bytes'])
         with self.lock:
             if key in self.cache:
@@ -46,4 +46,8 @@ class Reader:
                     while self.size+len(b)>self.limit:
                         _,old=self.cache.popitem(last=False);self.size-=len(old)
                     self.cache[key]=b;self.size+=len(b)
+        if optional_columns:
+            import pyarrow.parquet as pq
+            available=set(pq.ParquetFile(io.BytesIO(b)).schema_arrow.names)
+            columns=list(columns or [])+[c for c in optional_columns if c in available and c not in (columns or [])]
         return pd.read_parquet(io.BytesIO(b),columns=columns)
