@@ -75,3 +75,9 @@ def multi_comparison(nodes, edges, prices, indices, benchmark, end, selected, in
             for metric,values in zip(('Return (%)','Reference return (%)','Excess (pp)'),t.to_numpy()):
                 rows.append(dict(Entity=n['name'],Type=n['kind'],Reference=label,Metric=metric,**dict(zip(PERFORMANCE_PERIODS,values))))
     return pd.DataFrame(rows,columns=['Entity','Type','Reference','Metric',*PERFORMANCE_PERIODS])
+
+
+def related_relationships(nodes, edges, node):
+    """Keep membership provenance separate from the connected node name."""
+    return [dict(x, connected_entity=nodes[x['index'] if node == x['company'] else x['company']]['name'])
+            for x in edges if node in (x['company'], x['index'])]

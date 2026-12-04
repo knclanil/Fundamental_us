@@ -45,3 +45,16 @@ def test_multi_comparison():
     assert set(t.Entity)=={'A','B','Sector'}
     assert (t.loc[t.Entity=='B','1Y']==0).all()
     assert (t.loc[(t.Entity=='A')&(t.Metric=='Excess (pp)'),'1Y']>0).all()
+
+
+def test_related_relationships_preserve_provenance():
+    from rotation.holdings import related_relationships
+    nodes={'company:A': {'name':'Company A'}, 'index:S': {'name':'Sector S'}, 'index:F': {'name':'Factor F'}}
+    edges=[dict(company='company:A',index='index:S',relationship='Sector classification',excess=2),
+           dict(company='company:A',index='index:F',relationship='Reported ETF membership',excess=3)]
+    rows=related_relationships(nodes,edges,'company:A')
+    assert [r['connected_entity'] for r in rows]==['Sector S','Factor F']
+    assert [r['relationship'] for r in rows]==[e['relationship'] for e in edges]
+    assert related_relationships(nodes,edges,'index:S')[0]['connected_entity']=='Company A'
+    assert 'connected_entity' not in edges[0]
+    assert related_relationships(nodes,edges,'missing')==[]

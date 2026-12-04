@@ -2,7 +2,7 @@
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from rotation.holdings import network, FREQUENCIES, multi_comparison, PERFORMANCE_PERIODS
+from rotation.holdings import network, FREQUENCIES, multi_comparison, PERFORMANCE_PERIODS, related_relationships
 from rotation.hierarchy import PALETTE
 
 @st.cache_data(show_spinner='Calculating all verified relationships…',max_entries=8)
@@ -84,7 +84,7 @@ def render(reader,ref,manifest,scope="India"):
     points=selection.selection.points;selected=points[0].get('customdata') if points else None
     keys=list(nodes);node=st.selectbox('Inspect node',keys,index=keys.index(selected) if selected in keys else 0,format_func=lambda k:nodes[k]['name'])
     st.dataframe(pd.DataFrame([nodes[node]]),hide_index=True)
-    related=[dict(relationship=nodes[x['index'] if node==x['company'] else x['company']]['name'],**x) for x in edges if node in (x['company'],x['index'])]
+    related=related_relationships(nodes,edges,node)
     st.dataframe(pd.DataFrame(related).drop(columns=['company','index'],errors='ignore'),hide_index=True)
     st.subheader('Multi-entity performance comparison')
     eligible=sorted(companies,key=lambda k:nodes[k]['name'])
