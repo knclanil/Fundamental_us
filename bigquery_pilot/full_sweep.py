@@ -26,13 +26,16 @@ def run(prices_only=False):
         store.run_budget=min(limit,1024**3)
         from rotation.knowledge import extract
         report["holdings_extraction"]=extract(store,evidence,india_only=True)
-        store.run_budget=min(limit,store.bytes+MARKET_CAP)
-        run_market(store,global_scope=True,prices_only=prices_only)
-        # Prioritize Global, then reserve a separate USA/India ETF slice.
-        store.run_budget=min(limit,store.bytes+gib)
-        run_market(store,prices_only=prices_only)
-        store.run_budget=min(limit,store.bytes+512*1024**2)
+        # Refresh memberships independently of price downloads, using daily checkpoints.
+        for global_scope in (True, False):
+            store.run_budget=min(limit,store.bytes+512*1024**2)
+            run_market(store,global_scope=global_scope,holdings_only=True)
+        store.run_budget=min(limit,store.bytes+1024**3)
         report['international_holdings_extraction']=extract(store,evidence,usa_only=True)
+        store.run_budget=min(limit,store.bytes+MARKET_CAP)
+        run_market(store,global_scope=True,prices_only=True)
+        store.run_budget=min(limit,store.bytes+gib)
+        run_market(store,prices_only=True)
         store.run_budget=min(limit,store.bytes+128*1024**2)
         publish_views(store)
         store.run_budget=min(limit,store.bytes+384*1024**2)

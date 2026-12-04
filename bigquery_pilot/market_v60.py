@@ -56,7 +56,7 @@ def fetch_snapshot(pid,today,session):
         except (ValueError,requests.RequestException,UnicodeError) as e: errors.append(f'{day}: {e}')
     raise ValueError('; '.join(errors)[-1500:])
 
-def run_market(store,minutes=45,global_scope=False,prices_only=False):
+def run_market(store,minutes=45,global_scope=False,prices_only=False,holdings_only=False):
     import yfinance as yf
     from .expansion import QueryBudgetReached
     report={'status':'RUNNING','prices':{},'holdings':{}}
@@ -75,6 +75,7 @@ def run_market(store,minutes=45,global_scope=False,prices_only=False):
         portfolios=PORTFOLIOS
         categories=[dict(ticker=t,category=c,benchmark='VTI') for c,ts in [('asset',ASSETS),('sector_proxy',SECTORS),('factor_proxy',FACTORS)] for t in ts]
     if prices_only:portfolios={}
+    if holdings_only:symbols=[]
     # Store.merge uses the existing shared query budget and staging cleanup.
     TABLES.update(SCHEMA)
     try:
@@ -90,7 +91,7 @@ def run_market(store,minutes=45,global_scope=False,prices_only=False):
         staged={n:[] for n in SCHEMA}
         def checkpoint(kind,item,error=None):
             staged['etl_market_state'].append(dict(kind=kind,item=item,last_success=ds if error is None else None,status='OK' if error is None else 'ERROR',error=error))
-        latest={r[0]:r[1] for r in store.q(f'SELECT ticker,MAX(trading_date) FROM {store.ref("ft_asset_daily_price")} GROUP BY ticker')[0]}
+        latest={r[0]:r[1] for r in store.q(f'SELECT ticker,MAX(trading_date) FROM {store.ref("ft_asset_daily_price")} GROUP BY ticker')[0]} if symbols else {}
         # Missing series first; weekly full-window reconciliation repairs older gaps.
         symbols=sorted(symbols,key=lambda t: t in latest)
         for ticker in symbols:
@@ -108,7 +109,7 @@ def run_market(store,minutes=45,global_scope=False,prices_only=False):
             except Exception as e:
                 report['prices'][ticker]=str(e);checkpoint('price',ticker,str(e)[:1000]);continue
             staged['ft_asset_daily_price'].extend(rows);checkpoint('price',ticker);report['prices'][ticker]=len(rows)
-        existing={(r[0],str(r[1]),r[2]) for r in store.q(f'SELECT portfolio_id,as_of,checksum FROM {store.ref("ft_etf_holdings_snapshot")}')[0]}
+        existing={(r[0],str(r[1]),r[2]) for r in store.q(f'SELECT portfolio_id,as_of,checksum FROM {store.ref("ft_etf_holdings_snapshot")}')[0]} if portfolios else set()
         with requests.Session() as session:
             for pid,category in portfolios.items():
                 if time.monotonic()>=deadline:break

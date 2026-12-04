@@ -15,7 +15,6 @@ def extract(store,path,india_only=False,usa_only=False):
         if india_only and name.startswith("usa_"):continue
         if usa_only and not name.startswith("usa_"):continue
         target=path/("kg_"+name+".csv.gz")
-        target.unlink(missing_ok=True)
         try:
             if name=='india_holding_prices' and isinstance(report.get('india_membership'),int):
                 members=pd.read_csv(path/'kg_india_membership.csv.gz',dtype={'symbol':str})
@@ -27,6 +26,8 @@ def extract(store,path,india_only=False,usa_only=False):
                 f=f.dropna(subset=['isin','symbol','index_code']).drop_duplicates(['isin','index_code'])
                 if f.empty:raise ValueError('No valid memberships')
             tmp=target.with_suffix('.tmp');f.to_csv(tmp,index=False,compression='gzip');os.replace(tmp,target);report[name]=len(f)
-        except Exception as e:report[name]=str(e)
+        except Exception as e:
+            report[name]=str(e)
+            # A failed repeat must not erase a successful extraction in this run.
     (path/("international_holdings_extraction.json" if usa_only else "holdings_extraction.json")).write_text(json.dumps(report,indent=2))
     return report
