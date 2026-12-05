@@ -14,7 +14,7 @@ def render(reader,ref,manifest,scope="India"):
     path=f'holdings/{scope.lower()}-membership.parquet'
     if scope!='India':st.caption('Reported ETF memberships and country/sector classifications • security-level identity, not consolidated issuers • foreign listing prices unavailable until verified mapping.')
     if path not in manifest['files']:
-        st.warning(f'{scope} holdings membership is absent from published generation {manifest.get("generation","unknown")}. Check scheduled extraction and publication reports.');return
+        st.warning(f'Holdings membership snapshot unavailable. {scope} · generation {manifest.get("generation","unknown")}. Check scheduled extraction and publication reports.');return
     mem=reader.read(ref,manifest,path).dropna(subset=['index_code','isin','symbol'])
     mem=mem[mem.category.str.upper().isin(['SECTOR','FACTOR','COUNTRY'])]
     def load(prefix,columns=None,optional_columns=()):

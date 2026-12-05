@@ -87,7 +87,15 @@ def build(source, destination):
         if not mem.empty and {'ticker','date','high','low','close','volume'}.issubset(bars.columns):
             symbols=set(mem[symbol_col].dropna())
             symbols={x for x in symbols if not x.startswith('unmapped:')}
-            if symbols:write(f'flow/{market.lower()}-latest.parquet',summarize(bars,symbols),True)
+            if symbols:
+                from rotation.flow_dashboard import mapping,daily,enrich,history
+                prefix=f'flow/{market.lower()}'
+                links=mapping(mem,market); stats=daily(bars,symbols)
+                write(prefix+'-latest.parquet',enrich(summarize(bars,symbols),stats),True)
+                write(prefix+'-mapping.parquet',links,True)
+                write(prefix+'-history.parquet',history(stats,links),True)
+                for year,part in stats.groupby(stats.date.dt.year):
+                    write(prefix+f'-company-{year}.parquet',part,True)
 
     usa=pd.read_csv(Path(__file__).resolve().parents[1]/'data/IWV_holdings.csv',skiprows=9,dtype=str)
     holdings=pd.concat([holdings,domestic(india,usa)],ignore_index=True)

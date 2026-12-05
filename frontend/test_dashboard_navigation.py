@@ -36,3 +36,8 @@ def test_navigation(tmp_path,monkeypatch):
         app.radio(key=market+"rotation").set_value('holdings').run()
         assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])
         assert any('Holdings membership snapshot unavailable' in w.value for w in app.warning)
+
+        if market != 'Global':
+            app.radio(key=market+"rotation").set_value('flow').run()
+            assert not app.exception and not app.error
+            assert any('Money flow requires' in x.value for x in app.info)
