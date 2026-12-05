@@ -45,10 +45,13 @@ if scope=='Wiki':
         else:st.info('Coverage audit requires a new publication.')
     except Exception:st.info('Published coverage audit unavailable.')
     st.stop()
-cat=st.radio('Rotation',['country','asset','sector','factor','holdings'] if scope=='Global' else ['asset','sector','factor','holdings'],format_func=lambda x:'Holdings Intelligence' if x=='holdings' else x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
+cat=st.radio('Rotation',['country','asset','sector','factor','holdings'] if scope=='Global' else ['asset','sector','factor','holdings','flow'],format_func=lambda x:'Money Flow' if x=='flow' else 'Holdings Intelligence' if x=='holdings' else x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
 key=scope+':'+cat+':'
 try:
     r=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest()
+    if cat=='flow':
+        from frontend.money_flow import render
+        render(r,ref,m,scope);st.stop()
     if cat=='holdings':
         from frontend.india_holdings import render
         render(r,ref,m,scope);st.stop()

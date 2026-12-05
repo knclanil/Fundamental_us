@@ -81,6 +81,14 @@ def build(source, destination):
         for year,part in q.groupby(q.date.dt.year):
             write(f'holdings/us-shared-prices-{year}.parquet',part.sort_values(['ticker','date']),True)
 
+    # Compact latest flow metrics reuse the existing warehouse extraction.
+    from rotation.money_flow import summarize
+    for market, mem, bars, symbol_col in [('India',india,read_kg('india_holding_prices'),'symbol'),('USA',memberships(portfolios,'USA'),us_prices,'symbol')]:
+        if not mem.empty and {'ticker','date','high','low','close','volume'}.issubset(bars.columns):
+            symbols=set(mem[symbol_col].dropna())
+            symbols={x for x in symbols if not x.startswith('unmapped:')}
+            if symbols:write(f'flow/{market.lower()}-latest.parquet',summarize(bars,symbols),True)
+
     usa=pd.read_csv(Path(__file__).resolve().parents[1]/'data/IWV_holdings.csv',skiprows=9,dtype=str)
     holdings=pd.concat([holdings,domestic(india,usa)],ignore_index=True)
     stars=[]; rotations=[]
