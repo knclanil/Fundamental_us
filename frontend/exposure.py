@@ -1,7 +1,30 @@
 import numpy as np
 import streamlit as st
 import plotly.graph_objects as go
-from rotation.exposure import exposure, exposure_companies
+from rotation.exposure import exposure
+
+
+def _legacy_exposure_companies(links, direction, row, column):
+    # Compatibility with both generations of the exposure engine.
+    m = links[["ticker", "level", "group"]].dropna().drop_duplicates()
+    sectors = m[m.level.eq("Sector") & ~m.group.str.contains("unclassified|conflicting|not available|ambiguous", case=False)]
+    sectors = sectors[~sectors.ticker.duplicated(keep=False)]
+    factors = m[m.level.eq("Factor")]
+    base, other = (sectors, factors) if direction == "sector" else (factors, sectors)
+    ids = set(base.loc[base.group.eq(row), "ticker"])
+    if direction == "factor" and column == "Sector unavailable":
+        ids -= set(other.ticker)
+    else:
+        ids &= set(other.loc[other.group.eq(column), "ticker"])
+    names = links.loc[links.ticker.isin(ids), ["ticker", "name"]].copy()
+    names["name"] = names.name.fillna(names.ticker).astype(str).str.strip()
+    names["name"] = names.name.where(names.name.ne(""), names.ticker)
+    return names.sort_values(["name", "ticker"]).drop_duplicates("ticker").reset_index(drop=True)
+try:
+    from rotation.exposure import exposure_companies
+except ImportError:
+    exposure_companies = _legacy_exposure_companies
+
 from rotation.flow_dashboard import mapping
 
 
