@@ -96,18 +96,22 @@ def render(reader,ref,manifest,scope,cat):
     body.iloc[:, -1] = np.nan
     margins = values.copy().astype(float)
     margins.iloc[:-1, :-1] = np.nan
+    # Explicitly mask labels as well as z: Plotly can render text on missing cells.
+    def labels(frame):
+        return [[('' if not np.isfinite(v) else f'{v:.1f}%' if percent else f'{v:.0f}')
+                 for v in row] for row in frame.to_numpy()]
     fig=go.Figure(go.Heatmap(z=body.values,x=values.columns,y=values.index,
         customdata=np.stack([display_pct.values,display_counts.values],axis=-1),
         zmin=0,zmax=100 if percent else max(1,int(counts.values.max())),
         colorscale=[[0,'#142131'],[1,'#34D399']],colorbar=dict(title='%' if percent else 'Companies'),
-        texttemplate='%{z:.1f}%' if percent else '%{z:.0f}',
+        text=labels(body),texttemplate='%{text}',textfont=dict(size=11),hoverongaps=False,
         hovertemplate='%{y} / %{x}<br>%{customdata[0]:.1f}% · %{customdata[1]:.0f} companies<extra></extra>'))
     fig.add_trace(go.Heatmap(z=margins.values,x=values.columns,y=values.index,
         customdata=np.stack([display_pct.values,display_counts.values],axis=-1),
         colorscale=[[0,'#334155'],[1,'#334155']],showscale=False,
-        texttemplate='%{z:.1f}%' if percent else '%{z:.0f}',
+        text=labels(margins),texttemplate='%{text}',textfont=dict(size=11),hoverongaps=False,
         hovertemplate='%{y} / %{x}<br>%{customdata[0]:.1f}% · %{customdata[1]:.0f} unique companies<extra></extra>'))
-    fig.update_layout(height=max(340,min(620,28*len(values)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); st.plotly_chart(fig,use_container_width=True)
+    fig.update_layout(height=max(340,min(620,28*len(values)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); fig.update_xaxes(tickangle=-40,automargin=True); st.plotly_chart(fig,use_container_width=True,config={'displayModeBar':False})
     with st.expander('Companies behind the exposure', expanded=False):
         a,b=st.columns(2)
         rows=a.multiselect('Sectors' if cat=='sector' else 'Factors',list(pct.index),placeholder='All — select to narrow',key=key+'-rows-multi')
