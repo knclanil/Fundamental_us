@@ -27,3 +27,13 @@ def test_all_company_scopes():
         assert set(exposure_companies(m,direction,None,None).ticker)==expected
     assert set(exposure_companies(m,'sector',None,'Value').ticker)=={'A'}
     assert set(exposure_companies(m,'factor',None,'Sector unavailable').ticker)=={'C'}
+
+
+def test_multiple_company_scopes():
+    from rotation.exposure import exposure_companies
+    m=pd.DataFrame([('A','Alpha','Sector','Banks'),('B','Beta','Sector','Tech'),('C','Gamma','Sector','Banks'),('D','Delta','Factor','Value'),('A','Alpha','Factor','Value'),('A','Alpha','Factor','Quality'),('B','Beta','Factor','Quality')],columns=['ticker','name','level','group'])
+    assert set(exposure_companies(m,'sector',['Banks','Tech'],['Value','Quality']).ticker)=={'A','B'}
+    assert set(exposure_companies(m,'sector',['Banks'],[]).ticker)=={'A','C'}
+    assert set(exposure_companies(m,'factor',['Value','Quality'],['Tech','Sector unavailable']).ticker)=={'B','D'}
+    assert set(exposure_companies(m,'factor',[],[]).ticker)=={'A','B','D'}
+    assert exposure_companies(m,'sector',['Banks'],['Missing']).empty

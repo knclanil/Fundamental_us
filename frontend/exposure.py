@@ -11,13 +11,19 @@ def _legacy_exposure_companies(links, direction, row, column):
     sectors = sectors[~sectors.ticker.duplicated(keep=False)]
     factors = m[m.level.eq("Factor")]
     base, other = (sectors, factors) if direction == "sector" else (factors, sectors)
-    ids = set(base.ticker if row is None else base.loc[base.group.eq(row), "ticker"])
-    if column is None:
-        pass
-    elif direction == "factor" and column == "Sector unavailable":
-        ids -= set(other.ticker)
-    else:
-        ids &= set(other.loc[other.group.eq(column), "ticker"])
+    def selected(frame, groups):
+        if groups is None:
+            return set(frame.ticker)
+        groups = [groups] if isinstance(groups, str) else list(groups)
+        return set(frame.ticker if not groups else frame.loc[frame.group.isin(groups), 'ticker'])
+
+    ids = selected(base, row)
+    columns = [column] if isinstance(column, str) else list(column or [])
+    if columns:
+        matches = selected(other, columns)
+        if direction == 'factor' and 'Sector unavailable' in columns:
+            matches |= set(base.ticker) - set(other.ticker)
+        ids &= matches
     names = links.loc[links.ticker.isin(ids), ["ticker", "name"]].copy()
     names["name"] = names.name.fillna(names.ticker).astype(str).str.strip()
     names["name"] = names.name.where(names.name.ne(""), names.ticker)
@@ -60,13 +66,14 @@ def render(reader,ref,manifest,scope,cat):
     fig.update_layout(height=max(340,min(620,28*len(pct)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); st.plotly_chart(fig,use_container_width=True)
     with st.expander('Companies behind the exposure', expanded=False):
         a,b=st.columns(2)
-        row=a.selectbox('Sector' if cat=='sector' else 'Factor',[None, *pct.index],format_func=lambda v: "All" if v is None else v,key=key+'-row')
-        column=b.selectbox('Factor' if cat=='sector' else 'Sector',[None, *pct.columns],format_func=lambda v: "All" if v is None else v,key=key+'-column')
-        companies=_legacy_exposure_companies(links,cat,row,column) if row is None or column is None else exposure_companies(links,cat,row,column)
-        if row is not None and column is not None:
-            st.caption(f'{len(companies)} of {totals.loc[row]} holdings · {pct.loc[row,column]:.1f}% exposure')
+        rows=a.multiselect('Sectors' if cat=='sector' else 'Factors',list(pct.index),placeholder='All — select to narrow',key=key+'-rows-multi')
+        columns=b.multiselect('Factors' if cat=='sector' else 'Sectors',list(pct.columns),placeholder='All — select to narrow',key=key+'-columns-multi')
+        st.caption('Empty selection = All. Match any selected group within each selector, and both selectors together.')
+        companies=_legacy_exposure_companies(links,cat,rows,columns)
+        if len(rows)==1 and len(columns)==1:
+            st.caption(f'{len(companies)} of {totals.loc[rows[0]]} holdings · {pct.loc[rows[0],columns[0]]:.1f}% exposure')
         else:
-            st.caption(f'{len(companies)} unique holdings in the selected scope · All includes the full eligible base when the second selector is All.')
+            st.caption(f'{len(companies)} unique holdings in the selected scope')
         if companies.empty:
             st.info('No observed companies in this intersection.')
         else:

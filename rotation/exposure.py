@@ -24,13 +24,19 @@ def exposure(links, direction):
 def exposure_companies(links, direction, row, column):
     """Return the unique securities behind a displayed intersection."""
     base, other = _memberships(links, direction)
-    tickers = set(base.ticker if row is None else base.loc[base.group.eq(row), 'ticker'])
-    if column is None:
-        pass
-    elif direction == 'factor' and column == 'Sector unavailable':
-        tickers -= set(other.ticker)
-    else:
-        tickers &= set(other.loc[other.group.eq(column), 'ticker'])
+    def selected(frame, groups):
+        if groups is None:
+            return set(frame.ticker)
+        groups = [groups] if isinstance(groups, str) else list(groups)
+        return set(frame.ticker if not groups else frame.loc[frame.group.isin(groups), 'ticker'])
+
+    tickers = selected(base, row)
+    columns = [column] if isinstance(column, str) else list(column or [])
+    if columns:
+        matches = selected(other, columns)
+        if direction == 'factor' and 'Sector unavailable' in columns:
+            matches |= set(base.ticker) - set(other.ticker)
+        tickers &= matches
     names = links.loc[links.ticker.isin(tickers), ['ticker', 'name']].copy()
     names['name'] = names.name.fillna(names.ticker).astype(str).str.strip()
     names['name'] = names.name.where(names.name.ne(''), names.ticker)
