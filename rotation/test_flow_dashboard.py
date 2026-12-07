@@ -12,3 +12,11 @@ def test_group_reconciliation():
     assert g['Net flow']==8400 and g.Positive+g.Negative==g['Net flow']
     assert np.isclose(g['1M'],.2)
     assert history(stats,links).query("level == 'Market'").money.sum()==104000
+
+def test_india_overlapping_indices_are_not_sector_conflicts():
+    mem=pd.DataFrame(dict(symbol=['BANK','BANK','BANK','OTHER','MISSING'],name=['Bank','Bank','Bank','Other','Missing'],category=['SECTOR','SECTOR','FACTOR','FACTOR','FACTOR'],index_name=['Nifty Bank','Nifty Financial Services','Quality','Quality','Quality'],industry=['Financial Services']*3+['Capital Goods',None]))
+    links=mapping(mem,'India')
+    assert links.query("level == 'Sector'").set_index('ticker').group.to_dict()=={'BANK':'Financial Services','OTHER':'Capital Goods','MISSING':'Sector not available'}
+    assert len(links.query("ticker == 'BANK' and level == 'Sectoral Index'"))==2
+    assert len(links.query("ticker == 'BANK' and level == 'Factor'"))==1
+    assert links.query("level == 'Industry'").group.eq('Industry not available').all()

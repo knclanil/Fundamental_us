@@ -1,78 +1,119 @@
+"""Money flow dashboard: monetary direction first, signals second."""
 import pandas as pd
 import streamlit as st
 import plotly.express as px
 import plotly.graph_objects as go
-from rotation.money_flow import PERIODS,screen
+from rotation.money_flow import PERIODS, screen
 from rotation.flow_dashboard import aggregate
 
+GREEN, RED, BLUE = '#34D399', '#F87171', '#60A5FA'
 
-def render(reader,ref,manifest,scope):
+
+def render(reader, ref, manifest, scope):
     st.header(f'{scope} · Money Flow Intelligence')
-    prefix=f'flow/{scope.lower()}'
+    prefix = f'flow/{scope.lower()}'
     def load(suffix):
-        paths=sorted(k for k in manifest['files'] if k.startswith(prefix+suffix))
+        paths = sorted(k for k in manifest['files'] if k.startswith(prefix+suffix))
         return pd.concat([reader.read(ref,manifest,k) for k in paths],ignore_index=True) if paths else pd.DataFrame()
-    data=load('-latest')
+    data = load('-latest')
     if data.empty:
-        st.info('Money flow requires a new OHLCV warehouse extraction and publication.');return
-    links=load('-mapping'); advanced=not links.empty and 'Turnover_1M' in data
-    currency='₹ crore' if scope=='India' else '$ million'; scale=1e7 if scope=='India' else 1e6
-    a,b,c=st.columns(3)
-    anchor=a.selectbox('Anchor timeframe',list(PERIODS),index=2,key=scope+'flow_anchor')
-    selected=b.multiselect('Watchlist (empty = all mapped holdings)',sorted(data.ticker.unique()),key=scope+'flow_watch')
-    hide=c.checkbox('Exclude contracting volume',key=scope+'flow_hide')
-    f=screen(data[data.ticker.isin(selected)] if selected else data,anchor)
-    if hide:f=f[f.RVOL.ge(1)]
-    st.caption(f'As of {data.as_of.max()} · {currency} · Estimated trading pressure, not observed capital transfers. Current membership backcast; not point-in-time.')
+        st.info('Money flow requires a new OHLCV warehouse extraction and publication.'); return
+    links = load('-mapping')
+    currency, scale = ('₹ crore',1e7) if scope=='India' else ('$ million',1e6)
+    key = scope+'flow_'
+    a,b,c = st.columns([2,3,1])
+    anchor = a.radio('Analysis period',list(PERIODS),index=2,horizontal=True,key=key+'anchor')
+    watch = b.multiselect('Companies · empty means all',sorted(data.ticker.unique()),key=key+'watch')
+    hide = c.checkbox('RVOL ≥ 1',key=key+'hide')
+    f = screen(data[data.ticker.isin(watch)] if watch else data,anchor)
+    if hide: f=f[f.RVOL.ge(1)]
+    required = {'Turnover20','Turnover50'} | {k+'_'+p for p in PERIODS for k in ['Turnover','Positive','Negative']}
+    advanced = not links.empty and {'ticker','level','group','name'}.issubset(links.columns) and required.issubset(data.columns)
+    st.caption(f'As of {data.as_of.max()} · {currency} · Estimated trading pressure, not actual fund transfers.')
+    level, groups, m = 'Sector', [], pd.DataFrame()
     if advanced:
-        level=st.radio('Group by',['Sector','Industry','Factor'],horizontal=True,key=scope+'flow_level')
-        m=links[links.level.eq(level)&links.ticker.isin(f.ticker)]
-        groups=st.multiselect('Focus groups',sorted(m.group.unique()),key=scope+'flow_groups_'+level)
+        a,b=st.columns([1,2]); level=a.radio('Explore by',['Sector','Industry','Sectoral Index','Factor'],horizontal=True,key=key+'level')
+        m=links[links.level.eq(level)&links.ticker.isin(f.ticker)].drop_duplicates(['ticker','group'])
+        groups=b.multiselect('Focus groups',sorted(m.group.unique()),key=key+'groups_'+level)
         if groups:
-            m=m[m.group.isin(groups)];f=f[f.ticker.isin(m.ticker)]
-        valid=f[f['Net flow'].notna()]; cols=st.columns(5)
-        def fmt(x):return f'{x/scale:,.1f}' if pd.notna(x) else 'Unavailable'
-        for col,label,val in zip(cols,['Positive pressure','Negative pressure','Net pressure','Accumulation breadth','Coverage'],[fmt(valid['Positive_'+anchor].sum(min_count=1)),fmt(valid['Negative_'+anchor].sum(min_count=1)),fmt(valid['Net flow'].sum(min_count=1)),f'{valid["CMF_"+anchor].gt(.05).mean():.1%}' if len(valid) else 'Unavailable',f'{len(valid):,}/{len(f):,}']):col.metric(label,val)
-        g=aggregate(f,m,anchor)
-        if not g.empty:
-            st.subheader('Where is money flowing?')
-            g['Flow']=g['Net flow']/scale;g['Direction']=g.Flow.map(lambda x:'Positive' if x>=0 else 'Negative')
-            fig=px.bar(g.sort_values('Flow'),x='Flow',y='group',orientation='h',color='Direction',color_discrete_map={'Positive':'#34D399','Negative':'#F87171'},labels={'Flow':currency,'group':''},hover_data=['covered','members','Breadth']);fig.update_layout(height=max(350,25*len(g)),showlegend=False);st.plotly_chart(fig,use_container_width=True)
-            st.subheader('Eight-period normalized flow')
-            heat=g.set_index('group')[list(PERIODS)];fig=go.Figure(go.Heatmap(z=heat.values,x=list(heat.columns),y=list(heat.index),colorscale=['#F87171','#334155','#34D399'],zmin=-.2,zmax=.2,colorbar=dict(title='Normalized flow')));fig.update_layout(height=max(350,26*len(g)));st.plotly_chart(fig,use_container_width=True)
-            st.caption('Group flow is turnover-weighted, not company CMF. Factor memberships overlap; do not sum factor totals.')
-            st.dataframe(g.drop(columns=['Direction']),hide_index=True,use_container_width=True)
-            st.subheader('Flow and volume expansion')
-            q=g.dropna(subset=[anchor,'Relative turnover','Flow']).copy();q['Magnitude']=q.Flow.abs()
-            if not q.empty:
-                fig=px.scatter(q,x=anchor,y='Relative turnover',size='Magnitude',hover_name='group',color='Direction',color_discrete_map={'Positive':'#34D399','Negative':'#F87171'});fig.add_vline(x=.05);fig.add_vline(x=-.05);fig.add_hline(y=1.15);st.plotly_chart(fig,use_container_width=True)
-        st.subheader('Company flow concentration')
-        tree=f.merge(links[links.level.eq('Sector')][['ticker','group','name']],on='ticker',how='left');tree=tree[tree['Net flow'].notna() & tree['Net flow'].ne(0)].copy();tree['Magnitude']=tree['Net flow'].abs();tree['group']=tree.group.fillna('Unclassified');tree['name']=tree.name.fillna(tree.ticker)
-        if not tree.empty:st.plotly_chart(px.treemap(tree,path=['group','ticker'],values='Magnitude',color='CMF_'+anchor,color_continuous_scale=['#F87171','#334155','#34D399'],range_color=[-.2,.2],hover_data=['name','Net flow','RVOL']),use_container_width=True)
-        if not selected and not hide:
-            h=load('-history');h=h[h.level.eq(level)] if not h.empty else h
-            if groups and not h.empty:h=h[h.group.isin(groups)]
+            m=m[m.group.isin(groups)]; f=f[f.ticker.isin(m.ticker)]
+    if advanced and level in ('Sector','Industry'):
+        unresolved=m.group.str.contains('not available|Conflicting|Unclassified',case=False,regex=True)
+        st.caption(f'{level} classification coverage: {m.loc[~unresolved,"ticker"].nunique()}/{f.ticker.nunique()} companies. India uses broad company-master classifications; detailed industries require a separate verified source.')
+        if unresolved.any():
+            with st.expander('Classification exceptions'):
+                st.dataframe(m.loc[unresolved,['ticker','name','group']],hide_index=True)
+    valid=f[f['Net flow'].notna()]; cmf=valid['CMF_'+anchor].dropna()
+    def fmt(x): return f'{x/scale:+,.1f}' if pd.notna(x) else 'Unavailable'
+    cols=st.columns(5)
+    pos=valid['Positive_'+anchor].sum(min_count=1) if advanced else valid['Net flow'].clip(lower=0).sum(min_count=1)
+    neg=valid['Negative_'+anchor].sum(min_count=1) if advanced else valid['Net flow'].clip(upper=0).sum(min_count=1)
+    for col,label,value in zip(cols,['Positive pressure' if advanced else 'Positive company nets','Negative pressure' if advanced else 'Negative company nets','Net pressure','Accumulation breadth','Coverage'],[fmt(pos),fmt(neg),fmt(valid['Net flow'].sum(min_count=1)),f'{cmf.gt(.05).mean():.1%}' if len(cmf) else 'Unavailable',f'{len(valid):,}/{len(f):,}']): col.metric(label,value)
+    if not advanced: st.caption('Positive/negative cards sum company period nets, not daily gross pressure. Group mapping or enhanced turnover fields are missing; company analysis is still available.')
+    names=links[['ticker','name']].drop_duplicates('ticker') if {'ticker','name'}.issubset(links.columns) else pd.DataFrame(columns=['ticker','name'])
+    f=f.merge(names,on='ticker',how='left'); f['Company']=f.name.fillna(f.ticker)+' · '+f.ticker
+    def bars(frame,label,title):
+        z=frame.dropna(subset=['Net flow']).copy(); z['Flow']=z['Net flow']/scale
+        z['Direction']=z.Flow.ge(0).map({True:'Positive',False:'Negative'})
+        fig=px.bar(z.sort_values('Flow'),x='Flow',y=label,color='Direction',orientation='h',color_discrete_map={'Positive':GREEN,'Negative':RED},labels={'Flow':currency,label:''},title=title)
+        fig.update_layout(height=max(300,28*len(z)+80),showlegend=False,margin=dict(l=10,r=15,t=45,b=10)); fig.add_vline(x=0,line_color='#94A3B8'); st.plotly_chart(fig,use_container_width=True)
+    overview, history, signals, companies, health=st.tabs(['Flow overview','Historical flow','Signals','Company explorer','Data health'])
+    with overview:
+        st.subheader('Where is money flowing?')
+        if advanced and not m.empty:
+            g=aggregate(f,m,anchor)
+            bars(g,'group',f'{level} net monetary pressure')
+            st.caption('Sectoral index and factor memberships overlap; their totals are not additive. Group normalized flow is turnover-weighted, not company CMF.')
+            metric=st.radio('Heatmap metric',['Normalized flow','Net monetary flow'],horizontal=True,key=key+'heat')
+            heat=g.set_index('group')[list(PERIODS)]
+            if metric=='Net monetary flow':
+                joined=m.merge(f,on='ticker'); heat=joined.groupby('group')[['Flow_'+p for p in PERIODS]].sum(min_count=1)/scale; heat.columns=list(PERIODS)
+            fig=go.Figure(go.Heatmap(z=heat.values,x=list(heat.columns),y=list(heat.index),colorscale=['#F87171','#334155','#34D399'],zmid=0,colorbar=dict(title=currency if metric=='Net monetary flow' else 'Normalized'))); fig.update_layout(height=max(320,30*len(heat)+100)); st.plotly_chart(fig,use_container_width=True)
+            st.dataframe(g,hide_index=True,use_container_width=True)
+        left,right=st.columns(2)
+        with left: bars(f[f['Net flow']>0].nlargest(12,'Net flow'),'Company','Largest positive company flows')
+        with right: bars(f[f['Net flow']<0].nsmallest(12,'Net flow'),'Company','Largest negative company flows')
+        q=f.dropna(subset=['Net flow','RVOL','CMF_'+anchor]).copy(); q['Magnitude']=q['Net flow'].abs()/scale
+        if not q.empty and q.Magnitude.max()>0:
+            fig=px.scatter(q,x='CMF_'+anchor,y='RVOL',size='Magnitude',hover_name='Company',labels={'CMF_'+anchor:f'{anchor} Chaikin Money Flow','RVOL':'Relative Volume (20 / 50 sessions)'},color='Status',title='Company flow vs volume expansion',color_discrete_map={'Strong momentum':GREEN,'Early rotation':BLUE,'Money leaving':RED});
+            for x in [-.05,.05,.15]: fig.add_vline(x=x,line_dash='dot')
+            for y in [1,1.15,1.25]: fig.add_hline(y=y,line_dash='dot')
+            st.plotly_chart(fig,use_container_width=True)
+        tree=f[f['Net flow'].notna()&f['Net flow'].ne(0)].copy(); tree['Magnitude']=tree['Net flow'].abs()/scale
+        if advanced:
+            sector=links[links.level.eq('Sector')][['ticker','group']].drop_duplicates('ticker'); tree=tree.merge(sector,on='ticker',how='left'); tree['group']=tree.group.fillna('Unclassified')
+        if not tree.empty: st.plotly_chart(px.treemap(tree,path=(['group','Company'] if advanced else ['Company']),values='Magnitude',color='CMF_'+anchor,labels={'CMF_'+anchor:f'{anchor} Chaikin Money Flow'},color_continuous_scale=[RED,'#334155',GREEN],range_color=[-.2,.2],title='Flow concentration · size = absolute monetary pressure'),use_container_width=True)
+    with history:
+        if watch or hide: st.info('Stored group history uses the full universe. Clear watchlist and volume filters to view it.')
+        else:
+            h=load('-history')
             if not h.empty:
-                choices=st.multiselect('Historical groups',sorted(h.group.unique()),default=sorted(h.group.unique())[:3],key=scope+'flow_history_'+level);h=h[h.group.isin(choices)].sort_values('date');h['Cumulative flow']=h.groupby('group').money.cumsum()/scale
-                st.plotly_chart(px.line(h,x='date',y='Cumulative flow',color='group',labels={'Cumulative flow':currency},title='Cumulative historical pressure · current members'),use_container_width=True)
-        else:st.caption('Group history is available for the full universe only; watchlist and volume filters are not applied to stored history.')
-    else:st.info('Group analytics will appear after the next enhanced publication. Latest company screening remains available.')
-    cols=st.columns(4)
-    for col,label in zip(cols,['Strong Momentum','Early Rotation','Buffered Exit','Extended flow']):col.metric(label,int(f[label].eq(True).sum()))
-    status=st.multiselect('Signal filter',sorted(f.Status.unique()),key=scope+'flow_status');view=f[f.Status.isin(status)] if status else f
-    st.subheader('Ranked company screener')
-    table=view[['ticker','RVOL','Net flow']+['CMF_'+p for p in PERIODS]+['Status','Volume flag','Extended flow','last_date','sessions']].copy();table['Net flow']/=scale;table=table.rename(columns={'Net flow':f'Net flow ({currency})','ticker':'Ticker'})
-    st.dataframe(table,hide_index=True,use_container_width=True,column_config={'RVOL':st.column_config.NumberColumn(format='%.2f'),**{'CMF_'+p:st.column_config.NumberColumn(p,format='%.3f') for p in PERIODS}})
-    st.download_button('Download full metrics',view.to_csv(index=False),f'{scope}-money-flow.csv','text/csv')
-    if advanced and len(view):
-        ticker=st.selectbox('Company historical inspector',['Select company']+sorted(view.ticker.unique()),key=scope+'flow_company')
+                h=h[h.level.eq(level)]; h=h[h.group.isin(groups)] if groups else h
+                choices=st.multiselect('Historical groups',sorted(h.group.unique()),default=sorted(h.group.unique())[:3],key=key+'history_'+level)
+                h=h[h.group.isin(choices)].sort_values('date'); h['Cumulative flow']=h.groupby('group').money.cumsum()/scale
+                st.plotly_chart(px.line(h,x='date',y='Cumulative flow',color='group',title='Cumulative pressure · current membership',labels={'Cumulative flow':currency}),use_container_width=True)
+            else: st.info('Historical group dataset is not published.')
+    with signals:
+        labels=['Strong Momentum','Early Rotation','Buffered Exit','Extended flow']; cols=st.columns(4)
+        for col,label in zip(cols,labels): col.metric(label,int(f[label].eq(True).sum()))
+        signal=st.radio('Inspect signal',labels,horizontal=True,key=key+'signal'); st.dataframe(f.loc[f[signal].eq(True),['Company','Net flow','RVOL','CMF_'+anchor,'Status']],hide_index=True,use_container_width=True)
+        st.caption('Signals can overlap. Extended flow is a warning, not an exclusion. Thresholds are not independently backtested.')
+    with companies:
+        status=st.multiselect('Signal filter',sorted(f.Status.unique()),key=key+'status'); view=f[f.Status.isin(status)] if status else f
+        table=view[['Company','RVOL','Net flow']+['CMF_'+p for p in PERIODS]+['Status','Volume flag','last_date','sessions']].copy(); table['Net flow']/=scale; table=table.rename(columns={'Net flow':f'Net flow ({currency})'})
+        st.dataframe(table,hide_index=True,use_container_width=True,column_config={'RVOL':st.column_config.NumberColumn(format='%.2f'),**{'CMF_'+p:st.column_config.NumberColumn(p,format='%.3f') for p in PERIODS}})
+        st.download_button('Download full metrics',view.to_csv(index=False),f'{scope}-money-flow.csv','text/csv')
+        ticker=st.selectbox('Company historical inspector',['Select company']+sorted(view.ticker.unique()),key=key+'company')
         if ticker!='Select company':
-            h=load('-company-');h=h[h.ticker.eq(ticker)].sort_values('date') if not h.empty else h
-            if not h.empty:
-                h['Cumulative flow']=h.money.cumsum()/scale;h['Daily flow']=h.money/scale
-                st.plotly_chart(px.bar(h,x='date',y='Daily flow',title=ticker+' · daily pressure'),use_container_width=True)
-                st.plotly_chart(px.line(h,x='date',y='Cumulative flow'),use_container_width=True)
-                for p,n in [('1W',5),('1M',21),('3M',63)]:h[p]=h.signed_volume.rolling(n).sum()/h.volume.rolling(n).sum().replace(0,float('nan'))
+            h=load('-company-'); h=h[h.ticker.eq(ticker)].sort_values('date') if not h.empty else h
+            if h.empty: st.info('Company history is not published for this security.')
+            else:
+                h['Daily flow']=h.money/scale; h['Cumulative flow']=h.money.cumsum()/scale
+                st.plotly_chart(px.bar(h,x='date',y='Daily flow',title=ticker+' · daily pressure'),use_container_width=True); st.plotly_chart(px.line(h,x='date',y='Cumulative flow'),use_container_width=True)
+                for p,n in [('1W',5),('1M',21),('3M',63)]: h[p]=h.signed_volume.rolling(n).sum()/h.volume.rolling(n).sum().replace(0,float('nan'))
                 st.plotly_chart(px.line(h,x='date',y=['1W','1M','3M'],title='Historical normalized CMF'),use_container_width=True)
-    with st.expander('Methodology and coverage'):
-        st.write('CMF = signed share volume / share volume. Net flow = multiplier × raw close × volume. RVOL = 20-session / 50-session average volume. Group normalized flow uses monetary turnover weighting. Positive and negative pressure sum daily signed observations. Missing observations are not zero. Current memberships are used for history; thresholds are user-supplied, not independently backtested.')
+    with health:
+        st.write('Publication generation:',manifest.get('generation','Unknown'))
+        st.write('Missing enhanced columns:',', '.join(sorted(required-set(data.columns))) or 'None')
+        st.write('Mapping rows:',len(links)); st.write('Published flow files:',sorted(k for k in manifest['files'] if k.startswith(prefix)))
+        st.caption('Historical membership is current, not point-in-time. Missing data is not zero. CMF uses signed share volume; group normalization uses monetary turnover. RVOL is 20/50-session average volume.')

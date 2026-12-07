@@ -9,15 +9,23 @@ def mapping(mem, market):
     rows=[]
     for ticker,g in m.groupby('symbol'):
         name=sorted(set(g.name.dropna().astype(str)))[0] if g.name.notna().any() else ticker
+        def unique(values):
+            return sorted({str(x).strip() for x in values.dropna() if str(x).strip() and str(x).strip().lower() not in {'unknown','unclassified','nan','none','-'}})
+        industries=unique(g['industry']) if 'industry' in g else []
         if market=='USA':
-            sectors=g.loc[g.relationship.eq('Reported sector classification'),'index_name'].str.replace(' (classification)','',regex=False)
-        else: sectors=g.loc[g.category.str.upper().eq('SECTOR'),'index_name']
-        s=sorted(set(sectors.dropna()))
-        # Overlapping index memberships are not exclusive classifications.
-        sector=s[0] if len(s)==1 else 'Unclassified / ambiguous'
-        industries=sorted(set(g['industry'].dropna().astype(str))) if 'industry' in g else []
-        rows.extend([(ticker,name,'Market',market),(ticker,name,'Sector',sector),(ticker,name,'Industry',industries[0] if len(industries)==1 else 'Unclassified')])
-        rows.extend((ticker,name,'Factor',x) for x in sorted(set(g.loc[g.category.str.upper().eq('FACTOR'),'index_name'].dropna())))
+            sectors=unique(g.loc[g.relationship.eq('Reported sector classification'),'index_name'].str.replace(' (classification)','',regex=False))
+        else:
+            # The existing NSE company master industry field contains broad sectors,
+            # not granular industries. Never infer economic sectors from index overlap.
+            sectors=industries
+            industries=[]
+        sector=sectors[0] if len(sectors)==1 else ('Conflicting sector classification' if sectors else 'Sector not available')
+        industry=industries[0] if len(industries)==1 else ('Conflicting industry classification' if industries else 'Industry not available')
+        rows.extend([(ticker,name,'Market',market),(ticker,name,'Sector',sector),(ticker,name,'Industry',industry)])
+        index_rows=g.category.str.upper().eq('SECTOR')
+        if market=='USA': index_rows &= ~g.relationship.eq('Reported sector classification')
+        rows.extend((ticker,name,'Sectoral Index',x) for x in unique(g.loc[index_rows,'index_name']))
+        rows.extend((ticker,name,'Factor',x) for x in unique(g.loc[g.category.str.upper().eq('FACTOR'),'index_name']))
     return pd.DataFrame(rows,columns=['ticker','name','level','group']).drop_duplicates()
 
 
