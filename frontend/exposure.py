@@ -31,7 +31,12 @@ def _local_exposure_with_totals(links, direction):
                else universe & set(other.loc[other.group.eq(col), 'ticker']))
         counts.loc[label, col] = len(ids)
         pct.loc[label, col] = 100 * len(ids) / len(covered) if covered else 0
-    return pct, counts.astype(int)
+    # Sort both axes by distinct-company totals, with alphabetical tie breaks.
+    rows = sorted((r for r in counts.index if r != label),
+                  key=lambda r: (-counts.loc[r, label], str(r).casefold(), str(r))) + [label]
+    cols = sorted((c for c in counts.columns if c != label),
+                  key=lambda c: (-counts.loc[label, c], str(c).casefold(), str(c))) + [label]
+    return pct.loc[rows, cols], counts.loc[rows, cols].astype(int)
 
 
 
@@ -90,7 +95,7 @@ def render(reader,ref,manifest,scope,cat):
     percent = mode == 'Percentage'
     display_pct, display_counts = _local_exposure_with_totals(links, cat)
     values = display_pct if percent else display_counts
-    st.caption('Totals: share of all unique companies represented in the exposure matrix. Right: row share. Bottom: column share. Grand total: 100%. Overlapping factor shares may exceed 100% when added.')
+    st.caption('Totals: share of all unique companies represented in the exposure matrix. Right: row share. Bottom: column share. Grand total: 100%. Overlapping factor shares may exceed 100% when added. Both axes are sorted by unique totals, largest first.')
     body = values.copy().astype(float)
     body.iloc[-1, :] = np.nan
     body.iloc[:, -1] = np.nan
@@ -111,11 +116,11 @@ def render(reader,ref,manifest,scope,cat):
         colorscale=[[0,'#334155'],[1,'#334155']],showscale=False,
         text=labels(margins),texttemplate='%{text}',textfont=dict(size=11),hoverongaps=False,
         hovertemplate='%{y} / %{x}<br>%{customdata[0]:.2f}% · %{customdata[1]:.0f} unique companies<extra></extra>'))
-    fig.update_layout(height=max(340,min(620,28*len(values)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); fig.update_xaxes(tickangle=-40,automargin=True); st.plotly_chart(fig,use_container_width=True,config={'displayModeBar':False})
+    fig.update_layout(height=max(340,min(620,28*len(values)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed',categoryorder='array',categoryarray=list(values.index)); fig.update_xaxes(tickangle=-40,automargin=True,categoryorder='array',categoryarray=list(values.columns)); st.plotly_chart(fig,use_container_width=True,config={'displayModeBar':False})
     with st.expander('Companies behind the exposure', expanded=False):
         a,b=st.columns(2)
-        rows=a.multiselect('Sectors' if cat=='sector' else 'Factors',list(pct.index),placeholder='All — select to narrow',key=key+'-rows-multi')
-        columns=b.multiselect('Factors' if cat=='sector' else 'Sectors',list(pct.columns),placeholder='All — select to narrow',key=key+'-columns-multi')
+        rows=a.multiselect('Sectors' if cat=='sector' else 'Factors',list(display_counts.index[:-1]),placeholder='All — select to narrow',key=key+'-rows-multi')
+        columns=b.multiselect('Factors' if cat=='sector' else 'Sectors',list(display_counts.columns[:-1]),placeholder='All — select to narrow',key=key+'-columns-multi')
         st.caption('Empty selection = All. Match any selected group within each selector, and both selectors together.')
         companies=_legacy_exposure_companies(links,cat,rows,columns)
         if len(rows)==1 and len(columns)==1:
