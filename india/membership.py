@@ -56,7 +56,7 @@ def publish(db,iid,sid,text,expected=None):
   for i in range(0,len(rows),100):
    guard(db); part=rows[i:i+100];db.run('INSERT INTO '+table+' VALUES '+','.join('(?,?,?)' for _ in part),tuple(v for row in part for v in row))
  batch('ft_index_event',events)
- if db.run('SELECT category FROM dm_index WHERE id=?',(iid,))[0][0]=='BENCHMARK':
+ if db.run("SELECT CASE WHEN code IN ('NIFTY_100','NIFTY_MIDCAP_150','NIFTY_SMALLCAP_250') THEN 'SIZE' ELSE category END FROM dm_index WHERE id=?",(iid,))[0][0]=='BENCHMARK':
   existing={r[0]:r[1] for r in db.run('SELECT company_id,industry FROM vw_company_industry_current')}; changes=[]
   for industry in sorted({v[2] for v in members.values()}):db.run('INSERT OR IGNORE INTO dm_industry(name) VALUES(?)',(industry,))
   industry_ids={r[1]:r[0] for r in db.run('SELECT id,name FROM dm_industry')}

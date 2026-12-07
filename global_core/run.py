@@ -30,7 +30,7 @@ def run(mode):
             state=previous
             phases=['CORE','EXTENDED','MEMBERSHIP','MARKET','ASSETS','INTELLIGENCE']
             start=state.get('next_phase',0)
-            for index in (list(dict.fromkeys([4,start])) if mode=='global' and os.getenv('ASSET_FULL_BACKFILL') else [start] if mode=='global' else [3,4] if mode=='market' else range(len(phases))):
+            for index in (list(dict.fromkeys([4,start])) if mode=='global' and os.getenv('ASSET_FULL_BACKFILL') else [start] if mode=='global' else [2,3,4] if mode=='market' else range(len(phases))):
                 phase=phases[index]
                 subprocess.run([sys.executable,'run_all.py','--group',phase],cwd=ROOT/'india',env=env,check=True,timeout=6500)
                 with sqlite3.connect(path) as local: state=warehouse.publish(local,state,next_phase=start if mode=='market' or (mode=='global' and index!=start) else (index+1)%len(phases))

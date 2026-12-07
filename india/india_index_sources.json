@@ -284,5 +284,35 @@
     "factors": [],
     "url": "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
     "expected": 500
+  },
+  {
+    "code": "NIFTY_100",
+    "name": "Nifty 100",
+    "category": "BENCHMARK",
+    "factors": [
+      "Large Cap"
+    ],
+    "url": "https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv",
+    "expected": 100
+  },
+  {
+    "code": "NIFTY_MIDCAP_150",
+    "name": "Nifty Midcap 150",
+    "category": "BENCHMARK",
+    "factors": [
+      "Mid Cap"
+    ],
+    "url": "https://www.niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv",
+    "expected": 150
+  },
+  {
+    "code": "NIFTY_SMALLCAP_250",
+    "name": "Nifty Smallcap 250",
+    "category": "BENCHMARK",
+    "factors": [
+      "Small Cap"
+    ],
+    "url": "https://www.niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv",
+    "expected": 250
   }
 ]

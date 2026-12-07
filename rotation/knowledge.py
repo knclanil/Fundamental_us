@@ -6,7 +6,10 @@ def extract(store,path,india_only=False,usa_only=False):
     import json, os
     path=Path(path); path.mkdir(parents=True,exist_ok=True)
     ref=lambda n:store.ref('ind_current_'+n)
-    sql=f'''WITH events AS (SELECT e.company_id,s.index_id,s.observed,e.present FROM {ref('ft_index_event')} e JOIN {ref('ft_index_snapshot')} s ON s.id=e.snapshot_id WHERE s.status='COMPLETE' QUALIFY ROW_NUMBER() OVER(PARTITION BY e.company_id,s.index_id ORDER BY s.observed DESC,s.id DESC)=1) SELECT c.symbol,c.name,c.isin,c.industry,i.code index_code,i.name index_name,i.category,e.observed as_of,IF(UPPER(i.category)='SECTOR',i.name,NULL) sector FROM events e JOIN {ref('dm_company')} c ON c.id=e.company_id JOIN {ref('dm_index')} i ON i.id=e.index_id WHERE e.present=1 AND UPPER(i.category) IN ('SECTOR','FACTOR')'''
+    from .dashboard_model import INDIA_SIZE_FACTORS
+    size_codes=','.join("'"+c+"'" for c in INDIA_SIZE_FACTORS)
+    size_names=' '.join("WHEN '"+c+"' THEN '"+n+"'" for c,n in INDIA_SIZE_FACTORS.items())
+    sql=f'''WITH events AS (SELECT e.company_id,s.index_id,s.observed,e.present FROM {ref('ft_index_event')} e JOIN {ref('ft_index_snapshot')} s ON s.id=e.snapshot_id WHERE s.status='COMPLETE' QUALIFY ROW_NUMBER() OVER(PARTITION BY e.company_id,s.index_id ORDER BY s.observed DESC,s.id DESC)=1) SELECT c.symbol,c.name,c.isin,c.industry,i.code index_code,CASE i.code {size_names} ELSE i.name END index_name,IF(i.code IN ({size_codes}),'FACTOR',i.category) category,e.observed as_of,IF(UPPER(i.category)='SECTOR',i.name,NULL) sector FROM events e JOIN {ref('dm_company')} c ON c.id=e.company_id JOIN {ref('dm_index')} i ON i.id=e.index_id WHERE e.present=1 AND (UPPER(i.category) IN ('SECTOR','FACTOR') OR i.code IN ({size_codes}))'''
     queries={'india_membership':sql,'india_holding_prices':f'''WITH members AS ({sql}) SELECT c.symbol ticker,p.trading_date date,p.adjusted_close price,p.high,p.low,p.close,p.volume FROM {ref('ft_company_daily_price')} p JOIN {ref('dm_company')} c ON c.id=p.entity_id WHERE c.symbol IN (SELECT symbol FROM members) AND p.adjusted_close>0 AND CAST(p.trading_date AS DATE)>=DATE_SUB(CURRENT_DATE(),INTERVAL 1827 DAY) QUALIFY ROW_NUMBER() OVER(PARTITION BY c.symbol,p.trading_date ORDER BY p.retrieved DESC,p.source)=1''','usa_holding_prices':f'''SELECT i.ticker,p.trading_date date,p.adjusted_close price,p.high,p.low,p.close,p.volume FROM {store.ref('v52_ft_daily_price')} p JOIN {store.ref('v52_dm_instrument')} i USING(instrument_id) WHERE p.adjusted_close>0 AND p.trading_date>=DATE_SUB(CURRENT_DATE(),INTERVAL 1827 DAY) QUALIFY COUNT(*) OVER(PARTITION BY i.ticker,p.trading_date)=1'''}
     queries['usa_portfolios']=f"SELECT h.portfolio_id,h.as_of,h.ticker,h.name,h.location,h.exchange,h.asset_class,h.sector,e.category,e.fund_name FROM {store.ref('ft_etf_holdings')} h JOIN (SELECT portfolio_id,as_of,checksum FROM {store.ref('ft_etf_holdings_snapshot')} QUALIFY ROW_NUMBER() OVER(PARTITION BY portfolio_id ORDER BY as_of DESC,retrieved_at DESC,checksum DESC)=1) s USING(portfolio_id,as_of,checksum) JOIN {store.ref('dm_etf')} e USING(portfolio_id)"
     report={}
@@ -24,6 +27,11 @@ def extract(store,path,india_only=False,usa_only=False):
             if f.empty:raise ValueError("No rows returned")
             if name=='india_membership':
                 f=f.dropna(subset=['isin','symbol','index_code']).drop_duplicates(['isin','index_code'])
+                size=f[f.index_code.isin(INDIA_SIZE_FACTORS)]
+                conflicts=set(size.loc[size.duplicated('isin',keep=False),'isin'])
+                if conflicts:
+                    f=f[~(f.index_code.isin(INDIA_SIZE_FACTORS)&f['isin'].isin(conflicts))]
+                (path/'india_size_coverage.json').write_text(json.dumps({'conflicting_isins':sorted(conflicts),'counts':{c:int(f.index_code.eq(c).sum()) for c in INDIA_SIZE_FACTORS}},indent=2))
                 if f.empty:raise ValueError('No valid memberships')
             tmp=target.with_suffix('.tmp');f.to_csv(tmp,index=False,compression='gzip');os.replace(tmp,target);report[name]=len(f)
         except Exception as e:

@@ -13,7 +13,10 @@ ORDER=['Leading','Improving','Weakening','Lagging','Benchmark','Unavailable']
 FACTORS={'value':'Value','growth':'Growth','momentum':'Momentum','quality':'Quality','lowvolatility':'Low Volatility','minimumvolatility':'Low Volatility','minvol':'Low Volatility','dividend':'Dividend','alpha':'Alpha','highbeta':'High Beta','size':'Size'}
 
 def factor(name):
-    hits={v for k,v in FACTORS.items() if k in norm(name)}
+    key=norm(name)
+    sizes={'nifty100largecap':'Large Cap','niftymidcap150midcap':'Mid Cap','niftysmallcap250smallcap':'Small Cap'}
+    if key in sizes:return sizes[key]
+    hits={v for k,v in FACTORS.items() if k in key}
     return next(iter(hits)) if len(hits)==1 else ''
 
 def domestic(india, usa):
