@@ -1,7 +1,7 @@
-import pandas as pd
+import numpy as np
 import streamlit as st
 import plotly.graph_objects as go
-from rotation.exposure import exposure
+from rotation.exposure import exposure, exposure_companies
 from rotation.flow_dashboard import mapping
 
 
@@ -22,8 +22,26 @@ def render(reader,ref,manifest,scope,cat):
         st.info('No verified sector and factor exposure available.'); return
     st.caption('Equal-weight membership exposure, not actual portfolio weights. Current published memberships; independent of rotation date and benchmark filters.')
     st.caption('Sector rows: share of sector holdings in each factor; factors overlap and rows may exceed 100%.' if cat=='sector' else 'Factor rows: share of factor holdings in each economic sector; rows sum to 100% including unavailable classifications.')
-    fig=go.Figure(go.Heatmap(z=pct.values,x=pct.columns,y=pct.index,customdata=counts.values,zmin=0,zmax=100,colorscale=[[0,'#142131'],[1,'#34D399']],colorbar=dict(title='%'),text=pct.round(1).astype(str).values,texttemplate='%{text}%',hovertemplate='%{y} / %{x}<br>%{z:.1f}% · %{customdata} holdings<extra></extra>'))
+    key = f'exposure-{scope}-{cat}'
+    mode = st.radio('Display as', ['Percentage', 'Number of companies'], horizontal=True, key=key+'-mode')
+    percent = mode == 'Percentage'
+    values = pct if percent else counts
+    fig=go.Figure(go.Heatmap(z=values.values,x=values.columns,y=values.index,
+        customdata=np.stack([pct.values,counts.values],axis=-1),
+        zmin=0,zmax=100 if percent else max(1,int(counts.values.max())),
+        colorscale=[[0,'#142131'],[1,'#34D399']],colorbar=dict(title='%' if percent else 'Companies'),
+        texttemplate='%{z:.1f}%' if percent else '%{z:.0f}',
+        hovertemplate='%{y} / %{x}<br>%{customdata[0]:.1f}% · %{customdata[1]:.0f} companies<extra></extra>'))
     fig.update_layout(height=max(340,min(620,28*len(pct)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); st.plotly_chart(fig,use_container_width=True)
-    with st.expander('Exposure counts and denominators'):
-        st.dataframe(counts.assign(**{'Total group holdings':totals}),height=300,use_container_width=True)
-        st.download_button('Download exposure percentages',pct.to_csv(),f'{scope}-{cat}-exposure.csv','text/csv')
+    with st.expander('Companies behind the exposure', expanded=False):
+        a,b=st.columns(2)
+        row=a.selectbox('Sector' if cat=='sector' else 'Factor',list(pct.index),key=key+'-row')
+        column=b.selectbox('Factor' if cat=='sector' else 'Sector',list(pct.columns),key=key+'-column')
+        companies=exposure_companies(links,cat,row,column)
+        st.caption(f'{len(companies)} of {totals.loc[row]} holdings · {pct.loc[row,column]:.1f}% exposure')
+        if companies.empty:
+            st.info('No observed companies in this intersection.')
+        else:
+            st.dataframe(companies.rename(columns={'name':'Company name','ticker':'Ticker'})[['Company name','Ticker']],height=280,use_container_width=True,hide_index=True)
+            st.download_button('Download company names',companies.to_csv(index=False),f'{scope}-{cat}-companies.csv','text/csv',key=key+'-companies')
+        st.download_button('Download exposure matrix',values.to_csv(),f'{scope}-{cat}-exposure.csv','text/csv',key=key+'-matrix')
