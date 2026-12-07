@@ -260,6 +260,10 @@ with right:
         if mode=='Absolute Performance':st.caption('Pairwise start dates may differ; dotted benchmark lines match highlighted exposures. White dashed line uses the benchmark’s first available date.')
         show(f,'Historical Performance vs. Benchmark' if mode!='Historical Rank' else 'Historical Leadership Rank')
 if benchmark.empty:st.warning('Comparison benchmark unavailable. Relative charts require publication of benchmark components; absolute returns remain available.')
+if cat in ('sector','factor') and scope != 'Global':
+    with st.expander('Sector × Factor exposure', expanded=False):
+        from frontend.exposure import render as render_exposure
+        render_exposure(r,ref,m,scope,cat)
 with st.expander('Source instruments and coverage'):
     st.caption(f'Published: {m.get("published_at","Unknown")} · {latest.isna().sum()} missing · {stale.sum()} older than 7 calendar days · Mixed return bases')
     st.caption(f'{q[period].notna().sum()} / {len(chosen)} selected exposures have returns · {len(set(raw.columns)-set(source_labels))} out-of-registry identifiers excluded')
