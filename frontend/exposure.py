@@ -56,14 +56,27 @@ def render(reader,ref,manifest,scope,cat):
     key = f'exposure-{scope}-{cat}'
     mode = st.radio('Display as', ['Percentage', 'Number of companies'], horizontal=True, key=key+'-mode')
     percent = mode == 'Percentage'
-    values = pct if percent else counts
-    fig=go.Figure(go.Heatmap(z=values.values,x=values.columns,y=values.index,
-        customdata=np.stack([pct.values,counts.values],axis=-1),
+    from rotation.exposure import exposure_with_totals
+    display_pct, display_counts = exposure_with_totals(links, cat)
+    values = display_pct if percent else display_counts
+    st.caption('Totals count unique companies. Right: coverage within each row. Bottom: exposure across the entire row universe. Overlapping factors are never added together.')
+    body = values.copy().astype(float)
+    body.iloc[-1, :] = np.nan
+    body.iloc[:, -1] = np.nan
+    margins = values.copy().astype(float)
+    margins.iloc[:-1, :-1] = np.nan
+    fig=go.Figure(go.Heatmap(z=body.values,x=values.columns,y=values.index,
+        customdata=np.stack([display_pct.values,display_counts.values],axis=-1),
         zmin=0,zmax=100 if percent else max(1,int(counts.values.max())),
         colorscale=[[0,'#142131'],[1,'#34D399']],colorbar=dict(title='%' if percent else 'Companies'),
         texttemplate='%{z:.1f}%' if percent else '%{z:.0f}',
         hovertemplate='%{y} / %{x}<br>%{customdata[0]:.1f}% · %{customdata[1]:.0f} companies<extra></extra>'))
-    fig.update_layout(height=max(340,min(620,28*len(pct)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); st.plotly_chart(fig,use_container_width=True)
+    fig.add_trace(go.Heatmap(z=margins.values,x=values.columns,y=values.index,
+        customdata=np.stack([display_pct.values,display_counts.values],axis=-1),
+        colorscale=[[0,'#334155'],[1,'#334155']],showscale=False,
+        texttemplate='%{z:.1f}%' if percent else '%{z:.0f}',
+        hovertemplate='%{y} / %{x}<br>%{customdata[0]:.1f}% · %{customdata[1]:.0f} unique companies<extra></extra>'))
+    fig.update_layout(height=max(340,min(620,28*len(values)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); st.plotly_chart(fig,use_container_width=True)
     with st.expander('Companies behind the exposure', expanded=False):
         a,b=st.columns(2)
         rows=a.multiselect('Sectors' if cat=='sector' else 'Factors',list(pct.index),placeholder='All — select to narrow',key=key+'-rows-multi')

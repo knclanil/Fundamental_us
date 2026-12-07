@@ -41,3 +41,25 @@ def exposure_companies(links, direction, row, column):
     names['name'] = names.name.fillna(names.ticker).astype(str).str.strip()
     names['name'] = names.name.where(names.name.ne(''), names.ticker)
     return names.sort_values(['name', 'ticker']).drop_duplicates('ticker').reset_index(drop=True)
+
+
+def exposure_with_totals(links, direction):
+    """Margins count unique covered securities, not overlapping memberships."""
+    pct, denominators, counts = exposure(links, direction)
+    base, other = _memberships(links, direction)
+    universe = set(base.ticker)
+    covered = universe & set(other.ticker) if direction == 'sector' else universe
+    label = 'Total (unique)'
+    counts = counts.copy()
+    pct = pct.copy()
+    for row in counts.index:
+        n = len(set(base.loc[base.group.eq(row), 'ticker']) & covered)
+        counts.loc[row, label] = n
+        pct.loc[row, label] = 100 * n / denominators.loc[row]
+    for col in counts.columns:
+        ids = (covered if col == label else universe - set(other.ticker)
+               if direction == 'factor' and col == 'Sector unavailable'
+               else universe & set(other.loc[other.group.eq(col), 'ticker']))
+        counts.loc[label, col] = len(ids)
+        pct.loc[label, col] = 100 * len(ids) / len(universe) if universe else 0
+    return pct, counts.astype(int)

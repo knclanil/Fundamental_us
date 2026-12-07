@@ -37,3 +37,17 @@ def test_multiple_company_scopes():
     assert set(exposure_companies(m,'factor',['Value','Quality'],['Tech','Sector unavailable']).ticker)=={'B','D'}
     assert set(exposure_companies(m,'factor',[],[]).ticker)=={'A','B','D'}
     assert exposure_companies(m,'sector',['Banks'],['Missing']).empty
+
+
+def test_unique_axis_totals():
+    from rotation.exposure import exposure_with_totals
+    m=pd.DataFrame([('A','Sector','Banks'),('B','Sector','Banks'),('C','Sector','Tech'),('A','Factor','Value'),('A','Factor','Quality'),('C','Factor','Quality'),('D','Factor','Value')],columns=['ticker','level','group'])
+    t='Total (unique)'
+    p,c=exposure_with_totals(m,'sector')
+    assert c.loc['Banks',t]==1 and p.loc['Banks',t]==50
+    assert c.loc[t,t]==2 and abs(p.loc[t,t]-200/3)<1e-9
+    assert c.loc[t,'Quality']==2
+    p,c=exposure_with_totals(m,'factor')
+    assert c.loc[t,t]==3 and p.loc[t,t]==100
+    assert c.loc[t,'Sector unavailable']==1
+    assert (p[t]==100).all()
