@@ -3,6 +3,38 @@ import streamlit as st
 import plotly.graph_objects as go
 from rotation.exposure import exposure
 
+def _local_memberships(links, direction):
+    m=links[['ticker','level','group']].dropna().drop_duplicates()
+    s=m[m.level.eq('Sector') & ~m.group.str.contains('unclassified|conflicting|not available|ambiguous',case=False)]
+    s=s[~s.ticker.duplicated(keep=False)]
+    f=m[m.level.eq('Factor')]
+    base,other=(s,f) if direction=='sector' else (f,s)
+    return base, other
+
+
+def _local_exposure_with_totals(links, direction):
+    """Margins count unique covered securities, not overlapping memberships."""
+    pct, denominators, counts = exposure(links, direction)
+    base, other = _local_memberships(links, direction)
+    universe = set(base.ticker)
+    covered = universe & set(other.ticker) if direction == 'sector' else universe
+    label = 'Total (unique)'
+    counts = counts.copy()
+    pct = pct.copy()
+    for row in counts.index:
+        n = len(set(base.loc[base.group.eq(row), 'ticker']) & covered)
+        counts.loc[row, label] = n
+        pct.loc[row, label] = 100 * n / denominators.loc[row]
+    for col in counts.columns:
+        ids = (covered if col == label else universe - set(other.ticker)
+               if direction == 'factor' and col == 'Sector unavailable'
+               else universe & set(other.loc[other.group.eq(col), 'ticker']))
+        counts.loc[label, col] = len(ids)
+        pct.loc[label, col] = 100 * len(ids) / len(universe) if universe else 0
+    return pct, counts.astype(int)
+
+
+
 
 def _legacy_exposure_companies(links, direction, row, column):
     # Compatibility with both generations of the exposure engine.
@@ -56,8 +88,7 @@ def render(reader,ref,manifest,scope,cat):
     key = f'exposure-{scope}-{cat}'
     mode = st.radio('Display as', ['Percentage', 'Number of companies'], horizontal=True, key=key+'-mode')
     percent = mode == 'Percentage'
-    from rotation.exposure import exposure_with_totals
-    display_pct, display_counts = exposure_with_totals(links, cat)
+    display_pct, display_counts = _local_exposure_with_totals(links, cat)
     values = display_pct if percent else display_counts
     st.caption('Totals count unique companies. Right: coverage within each row. Bottom: exposure across the entire row universe. Overlapping factors are never added together.')
     body = values.copy().astype(float)
