@@ -11,8 +11,10 @@ def _legacy_exposure_companies(links, direction, row, column):
     sectors = sectors[~sectors.ticker.duplicated(keep=False)]
     factors = m[m.level.eq("Factor")]
     base, other = (sectors, factors) if direction == "sector" else (factors, sectors)
-    ids = set(base.loc[base.group.eq(row), "ticker"])
-    if direction == "factor" and column == "Sector unavailable":
+    ids = set(base.ticker if row is None else base.loc[base.group.eq(row), "ticker"])
+    if column is None:
+        pass
+    elif direction == "factor" and column == "Sector unavailable":
         ids -= set(other.ticker)
     else:
         ids &= set(other.loc[other.group.eq(column), "ticker"])
@@ -58,10 +60,13 @@ def render(reader,ref,manifest,scope,cat):
     fig.update_layout(height=max(340,min(620,28*len(pct)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed'); st.plotly_chart(fig,use_container_width=True)
     with st.expander('Companies behind the exposure', expanded=False):
         a,b=st.columns(2)
-        row=a.selectbox('Sector' if cat=='sector' else 'Factor',list(pct.index),key=key+'-row')
-        column=b.selectbox('Factor' if cat=='sector' else 'Sector',list(pct.columns),key=key+'-column')
-        companies=exposure_companies(links,cat,row,column)
-        st.caption(f'{len(companies)} of {totals.loc[row]} holdings · {pct.loc[row,column]:.1f}% exposure')
+        row=a.selectbox('Sector' if cat=='sector' else 'Factor',[None, *pct.index],format_func=lambda v: "All" if v is None else v,key=key+'-row')
+        column=b.selectbox('Factor' if cat=='sector' else 'Sector',[None, *pct.columns],format_func=lambda v: "All" if v is None else v,key=key+'-column')
+        companies=_legacy_exposure_companies(links,cat,row,column) if row is None or column is None else exposure_companies(links,cat,row,column)
+        if row is not None and column is not None:
+            st.caption(f'{len(companies)} of {totals.loc[row]} holdings · {pct.loc[row,column]:.1f}% exposure')
+        else:
+            st.caption(f'{len(companies)} unique holdings in the selected scope · All includes the full eligible base when the second selector is All.')
         if companies.empty:
             st.info('No observed companies in this intersection.')
         else:

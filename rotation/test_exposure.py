@@ -17,3 +17,13 @@ def test_company_details_reconcile():
                 detail=exposure_companies(m,direction,row,col)
                 assert len(detail)==c.loc[row,col]
     assert exposure_companies(m,'factor','Value','Sector unavailable').name.tolist()==['Gamma']
+
+
+def test_all_company_scopes():
+    from rotation.exposure import exposure_companies
+    m=pd.DataFrame([('A','Alpha','Sector','Banks'),('B','Beta','Sector','Banks'),('A','Alpha','Factor','Value'),('A','Alpha','Factor','Quality'),('C','Gamma','Factor','Value')],columns=['ticker','name','level','group'])
+    for direction,row,expected in [('sector','Banks',{'A','B'}),('factor','Value',{'A','C'})]:
+        assert set(exposure_companies(m,direction,row,None).ticker)==expected
+        assert set(exposure_companies(m,direction,None,None).ticker)==expected
+    assert set(exposure_companies(m,'sector',None,'Value').ticker)=={'A'}
+    assert set(exposure_companies(m,'factor',None,'Sector unavailable').ticker)=={'C'}

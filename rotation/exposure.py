@@ -24,8 +24,10 @@ def exposure(links, direction):
 def exposure_companies(links, direction, row, column):
     """Return the unique securities behind a displayed intersection."""
     base, other = _memberships(links, direction)
-    tickers = set(base.loc[base.group.eq(row), 'ticker'])
-    if direction == 'factor' and column == 'Sector unavailable':
+    tickers = set(base.ticker if row is None else base.loc[base.group.eq(row), 'ticker'])
+    if column is None:
+        pass
+    elif direction == 'factor' and column == 'Sector unavailable':
         tickers -= set(other.ticker)
     else:
         tickers &= set(other.loc[other.group.eq(column), 'ticker'])
