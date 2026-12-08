@@ -8,9 +8,9 @@ EXPECTED = {'NIFTY_100': 100, 'NIFTY_MIDCAP_150': 150, 'NIFTY_SMALLCAP_250': 250
 def validate(frame):
     z = frame[frame.index_code.isin(EXPECTED)].copy()
     z = z[z.category.str.upper().eq('FACTOR')].dropna(subset=['isin','symbol'])
-    counts = z.groupby('index_code').isin.nunique().reindex(EXPECTED, fill_value=0).to_dict()
+    counts = z.groupby('index_code')['isin'].nunique().reindex(EXPECTED, fill_value=0).to_dict()
     conflicts = int(z.groupby('isin').index_code.nunique().gt(1).sum())
-    report = {'counts': counts, 'unique': int(z.isin.nunique()), 'conflicts': conflicts}
+    report = {'counts': counts, 'unique': int(z['isin'].nunique()), 'conflicts': conflicts}
     report['valid'] = counts == EXPECTED and report['unique'] == 500 and conflicts == 0
     return report
 
