@@ -53,10 +53,10 @@ def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
         q=h[h.ticker.eq(t)&h.group.isin(z.group)].sort_values('Date')
         fig=px.line(q,x='Date',y='Percentile',color='group',markers=True); fig.update_yaxes(range=[0,100]); fig.update_layout(height=280,margin=dict(l=10,r=10,t=10,b=10)); st.plotly_chart(fig,use_container_width=True)
     table=z[[f for f in fields if f in z]].rename(columns={'name':'Company','group':'Peer group','Change 3M':'Rank change (3M)'}).copy()
-    for f in table:
-        if f.startswith('Relative '): table[f]*=100
+    # price_returns already produces percentage units; relative returns are percentage points.
     formats={f:st.column_config.NumberColumn(format='%.2f%%' if f.startswith('Relative ') else '%.1f') for f in table.select_dtypes(include='number').columns}
+    st.caption('Relative returns are percentage-point differences against covered peers.')
     st.dataframe(table,height=380,hide_index=True,use_container_width=True,column_config=formats)
     a,b=st.columns([1,2]); a.download_button('Download results',z.to_csv(index=False),f'{scope}-{cat}-leadership.csv','text/csv',key=key+'-lead-csv')
     with b.expander('How to interpret this view'):
-        st.write('Returns are relative to covered equal-weight peers, not official index returns. Higher percentile is stronger; rank change is in percentile points. Historical ranks use current memberships. Lifecycle rules are exploratory and not backtested. Money flow is a pressure proxy; valuation is not available. CSV returns are decimal fractions.')
+        st.write('Returns are relative to covered equal-weight peers, not official index returns. Higher percentile is stronger; rank change is in percentile points. Historical ranks use current memberships. Lifecycle rules are exploratory and not backtested. Money flow is a pressure proxy; valuation is not available. Company returns in CSV are percentages (10 means 10%); relative returns are percentage-point differences (10 means 10 percentage points).')
