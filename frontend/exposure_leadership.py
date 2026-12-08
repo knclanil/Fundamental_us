@@ -1,3 +1,4 @@
+"""Compact, table-first exposure research workspace."""
 import pandas as pd
 import streamlit as st
 import plotly.express as px
@@ -6,16 +7,15 @@ from rotation.money_flow import PERIODS
 
 
 def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
-    a,b=st.columns(2)
-    level=a.selectbox('Peer comparison',['Factor','Sector','Industry','Market'],index=0 if cat=='sector' else 1,key=key+'-peer')
-    period=b.selectbox('Performance / rank window',list(PERIODS),index=2,key=key+'-period')
-    workspace=st.radio('Analysis workspace',['Overview','Emerging opportunities','Deteriorating leaders','Rank migration','Money flow','Company history'],horizontal=True,key=key+'-workspace')
+    a,b,c=st.columns([2,1,1])
+    view=a.selectbox('Research view',['All companies','Emerging & recovering','Weakening leaders','Rank migration','Money flow','Company history'],key=key+'-research-view')
+    level=b.selectbox('Compare against',['Factor','Sector','Industry','Market'],index=0 if cat=='sector' else 1,key=key+'-peer')
+    period=c.selectbox('Return / rank window',list(PERIODS),index=2,key=key+'-period')
     prefix='holdings/india-prices-' if scope=='India' else 'holdings/us-shared-prices-'
     paths=sorted(p for p in manifest['files'] if p.startswith(prefix))
     if not paths: st.info('Published price history unavailable.'); return
     prices=pd.concat([reader.read(ref,manifest,p) for p in paths],ignore_index=True)
-    prices=prices[prices.ticker.isin(links.ticker)]
-    z,h=analyze(prices,links,level,period)
+    z,h=analyze(prices[prices.ticker.isin(links.ticker)],links,level,period)
     if z.empty: st.info('Verified peer groups or price history unavailable.'); return
     groups=(columns if cat=='sector' else rows) if level=='Factor' else (rows if cat=='sector' else columns) if level=='Sector' else []
     z=z[z.ticker.isin(companies.ticker)]
@@ -23,37 +23,40 @@ def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
     if z.empty: st.info('No verified peer relationships in selection.'); return
     sector=links[links.level.eq('Sector')][['ticker','group']].drop_duplicates('ticker').rename(columns={'group':'Sector'})
     z=z.merge(sector,on='ticker',how='left')
-    st.caption(f'As of {h.Date.max().date()} · {level} peer average · {period} window')
-    k=st.columns(4)
-    for col,label,value in zip(k,['Companies','Peer relationships','Leaders','Laggers'],[z.ticker.nunique(),len(z),int(z.Status.eq('Leader').sum()),int(z.Status.eq('Lagger').sum())]): col.metric(label,value)
-    st.caption(f"Neutral: {z.Status.eq('Neutral').sum()} · Unavailable: {z.Status.eq('Unavailable').sum()} · Leader/lagger counts are relationships.")
-    with st.expander('Refine results',expanded=False):
+    emerging=z.Lifecycle.isin(['Emerging leader','Recovering'])
+    weakening=z.Lifecycle.eq('Deteriorating leader')
+    k=st.columns(5)
+    for col,label,value in zip(k,['Companies','Leaders','Laggers','Emerging / recovering','Weakening'],[companies.ticker.nunique(),z.Status.eq('Leader').sum(),z.Status.eq('Lagger').sum(),emerging.sum(),weakening.sum()]): col.metric(label,int(value))
+    st.caption(f'{h.Date.max().date()} · {len(z)} peer relationships · {z.ticker.nunique()} companies with peer membership · {z.Status.eq("Unavailable").sum()} unavailable relationships · Counts other than Companies refer to relationships.')
+    if view=='Emerging & recovering': z=z[emerging]
+    elif view=='Weakening leaders': z=z[weakening]
+    with st.expander('Search and filters'):
         a,b=st.columns(2)
-        status=a.multiselect('Leadership status',sorted(z.Status.unique()),key=key+'-status'); stages=b.multiselect('Lifecycle',sorted(z.Lifecycle.unique()),key=key+'-stage')
+        query=a.text_input('Company name or ticker',key=key+'-search')
+        status=b.multiselect('Leadership status',['Leader','Lagger','Neutral','Unavailable'],key=key+'-status')
+    if query: z=z[z.name.astype(str).str.contains(query,case=False,regex=False)|z.ticker.astype(str).str.contains(query,case=False,regex=False)]
     if status: z=z[z.Status.isin(status)]
-    if stages: z=z[z.Lifecycle.isin(stages)]
-    if workspace=='Emerging opportunities': z=z[z.Lifecycle.isin(['Emerging leader','Recovering'])]
-    if workspace=='Deteriorating leaders': z=z[z.Lifecycle.eq('Deteriorating leader')]
-    flowpath='flow/'+scope.lower()+'-latest.parquet'
-    if workspace=='Money flow':
-        if flowpath in manifest['files']:
-            f=reader.read(ref,manifest,flowpath); fields=[x for x in ['ticker','as_of','CMF_1W','CMF_1M','CMF_3M','RVOL'] if x in f]
-            z=z.merge(f[fields].drop_duplicates('ticker'),on='ticker',how='left'); st.caption('Money flow is the latest published pressure proxy; check its as-of date separately.')
-        else: st.info('Money flow snapshot unavailable.')
     if z.empty: st.info('No matching relationships.'); return
-    if workspace=='Overview':
-        q=z.groupby(['Sector','Status']).size().reset_index(name='Relationships'); fig=px.bar(q,x='Relationships',y='Sector',color='Status',orientation='h',color_discrete_map={'Leader':'#34D399','Lagger':'#F87171','Neutral':'#94A3B8','Unavailable':'#64748B'},title='Sector leadership breakdown'); fig.update_layout(height=300,margin=dict(l=5,r=5,t=35,b=5),legend=dict(orientation='h',y=-0.2)); st.plotly_chart(fig,use_container_width=True,config={'displayModeBar':False})
-    if workspace=='Company history':
-        t=st.selectbox('Company',sorted(z.ticker.unique()),key=key+'-history-ticker'); q=h[h.ticker.eq(t)&h.group.isin(z.loc[z.ticker.eq(t),'group'])].sort_values('Date'); fig=px.line(q,x='Date',y='Percentile',color='group',title='Historical peer rank percentile'); fig.update_yaxes(range=[0,100]); fig.update_layout(height=320); st.plotly_chart(fig,use_container_width=True)
-    fields=['name','ticker','Sector','group','Status','Lifecycle']
-    fields+= (['Rank','Covered peers','Percentile','Prior 1M','Prior 3M','Prior 6M','Change 1M','Change 3M','Change 6M'] if workspace=='Rank migration' else ['as_of','CMF_1W','CMF_1M','CMF_3M','RVOL'] if workspace=='Money flow' else ['Relative '+p for p in ['1W','1M','3M','6M','1Y']]+['Change 3M'])
-    sort='Change 3M' if workspace!='Overview' else 'Relative '+period
-    z=z.sort_values(sort,ascending=workspace=='Deteriorating leaders',na_position='last')
-    table=z[[f for f in fields if f in z]].rename(columns={'name':'Company','group':'Peer group'}).copy()
-    for field in table.columns:
-        if field.startswith('Relative '): table[field]=table[field]*100
+    fields=['name','group','Lifecycle','Status']
+    if view=='Rank migration': fields+=['Prior 6M','Prior 3M','Prior 1M','Percentile','Change 3M','Covered peers']
+    elif view=='Money flow':
+        path='flow/'+scope.lower()+'-latest.parquet'
+        if path not in manifest['files']: st.info('Money flow snapshot unavailable.'); return
+        f=reader.read(ref,manifest,path); cols=[x for x in ['ticker','as_of','CMF_1W','CMF_1M','CMF_3M','RVOL'] if x in f]
+        z=z.merge(f[cols].drop_duplicates('ticker'),on='ticker',how='left'); fields+=cols[1:]
+    else: fields+=list(dict.fromkeys(['Relative '+period,'Relative 1M','Relative 3M','Relative 6M','Relative 1Y','Change 3M']))
+    sort='Relative '+period if view=='All companies' else 'Change 3M'
+    z=z.sort_values(sort,ascending=view=='Weakening leaders',na_position='last')
+    if view=='Company history':
+        t=st.selectbox('Company',sorted(z.ticker.unique()),format_func=lambda t: str(z.loc[z.ticker.eq(t),'name'].iloc[0])+' ('+str(t)+')',key=key+'-history-ticker')
+        z=z[z.ticker.eq(t)]
+        q=h[h.ticker.eq(t)&h.group.isin(z.group)].sort_values('Date')
+        fig=px.line(q,x='Date',y='Percentile',color='group',markers=True); fig.update_yaxes(range=[0,100]); fig.update_layout(height=280,margin=dict(l=10,r=10,t=10,b=10)); st.plotly_chart(fig,use_container_width=True)
+    table=z[[f for f in fields if f in z]].rename(columns={'name':'Company','group':'Peer group','Change 3M':'Rank change (3M)'}).copy()
+    for f in table:
+        if f.startswith('Relative '): table[f]*=100
     formats={f:st.column_config.NumberColumn(format='%.2f%%' if f.startswith('Relative ') else '%.1f') for f in table.select_dtypes(include='number').columns}
-    st.dataframe(table,height=320,hide_index=True,use_container_width=True,column_config=formats)
-    st.download_button('Download leadership analysis',z.to_csv(index=False),f'{scope}-{cat}-leadership.csv','text/csv',key=key+'-lead-csv')
-    with st.expander('Methodology and limitations'):
-        st.write('Equal-weight covered peer average, not official index return. Current memberships applied historically; ranks use the same selected window at each date. Lifecycle rules are exploratory, not backtested. Fundamental valuation is unavailable; recovery is not evidence of undervaluation. CSV returns are decimal fractions.')
+    st.dataframe(table,height=380,hide_index=True,use_container_width=True,column_config=formats)
+    a,b=st.columns([1,2]); a.download_button('Download results',z.to_csv(index=False),f'{scope}-{cat}-leadership.csv','text/csv',key=key+'-lead-csv')
+    with b.expander('How to interpret this view'):
+        st.write('Returns are relative to covered equal-weight peers, not official index returns. Higher percentile is stronger; rank change is in percentile points. Historical ranks use current memberships. Lifecycle rules are exploratory and not backtested. Money flow is a pressure proxy; valuation is not available. CSV returns are decimal fractions.')

@@ -117,7 +117,7 @@ def render(reader,ref,manifest,scope,cat):
         text=labels(margins),texttemplate='%{text}',textfont=dict(size=11),hoverongaps=False,
         hovertemplate='%{y} / %{x}<br>%{customdata[0]:.2f}% · %{customdata[1]:.0f} unique companies<extra></extra>'))
     fig.update_layout(height=max(340,min(620,28*len(values)+140)),margin=dict(l=10,r=10,t=10,b=90)); fig.update_yaxes(autorange='reversed',categoryorder='array',categoryarray=list(values.index)); fig.update_xaxes(tickangle=-40,automargin=True,categoryorder='array',categoryarray=list(values.columns)); st.plotly_chart(fig,use_container_width=True,config={'displayModeBar':False})
-    with st.expander('Companies behind the exposure', expanded=False):
+    with st.expander('Companies behind the exposure', expanded=True):
         a,b=st.columns(2)
         rows=a.multiselect('Sectors' if cat=='sector' else 'Factors',list(display_counts.index[:-1]),placeholder='All — select to narrow',key=key+'-rows-multi')
         columns=b.multiselect('Factors' if cat=='sector' else 'Sectors',list(display_counts.columns[:-1]),placeholder='All — select to narrow',key=key+'-columns-multi')
@@ -130,8 +130,8 @@ def render(reader,ref,manifest,scope,cat):
         if companies.empty:
             st.info('No observed companies in this intersection.')
         else:
-            view=st.radio('Company workspace', ['Leadership analysis','Membership list'], horizontal=True, key=key+'-company-view')
-            if view=='Membership list':
+            membership_only=st.checkbox('Show membership list only',key=key+'-membership-only')
+            if membership_only:
                 st.dataframe(companies.rename(columns={'name':'Company name','ticker':'Ticker'})[['Company name','Ticker']],height=280,use_container_width=True,hide_index=True)
                 st.download_button('Download company names',companies.to_csv(index=False),f'{scope}-{cat}-companies.csv','text/csv',key=key+'-companies')
             else:
