@@ -81,7 +81,7 @@ def main():
  # Abandoned staging events remain invisible; mark failed for audit.
  db.run("UPDATE ft_index_snapshot SET status='ABANDONED' WHERE status='STAGING'")
  try:
-  for sid,iid,url,expected in db.run("SELECT id,index_id,url,expected FROM dm_data_source WHERE last_attempt IS NULL OR julianday(last_attempt)<julianday('now','-6 hours') AND (last_success IS NULL OR julianday(last_success)<julianday('now','-1 day') OR status='FAILED') ORDER BY COALESCE(last_attempt,''),id"):
+  for sid,iid,url,expected in db.run("SELECT id,index_id,url,expected FROM dm_data_source WHERE last_attempt IS NULL OR julianday(last_attempt)<julianday('now','-6 hours') AND (last_success IS NULL OR julianday(last_success)<julianday('now','-1 day') OR status='FAILED') ORDER BY CASE WHEN index_id IN (SELECT id FROM dm_index WHERE code IN ('NIFTY_100','NIFTY_MIDCAP_150','NIFTY_SMALLCAP_250')) THEN 0 ELSE 1 END, COALESCE(last_attempt,''),id"):
    if time.monotonic()>deadline:outcome="CONTINUE";break
    attempted+=1
    guard(db);db.run('UPDATE dm_data_source SET last_attempt=? WHERE id=?',(now(),sid))

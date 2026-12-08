@@ -37,6 +37,8 @@ def run(store):
     for s,c,t,label in expected():
         if s=='India' and c in ('sector','factor'):
             registry.append((s,c,t,label))
+    from .dashboard_model import INDIA_SIZE_FACTORS
+    registry.extend(('India','factor',t,label) for t,label in INDIA_SIZE_FACTORS.items())
     output=[]; coverage=exclusions
     for (scope,cat,t),label in {(s,c,t):l for s,c,t,l in registry}.items():
         data=ind if scope=='India' else us; b=series(data,BENCHMARKS[scope]); p=series(assets if scope=='India' and cat=='asset' else data,t)
