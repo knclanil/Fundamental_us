@@ -132,4 +132,6 @@ def render(reader,ref,manifest,scope,cat):
         else:
             st.dataframe(companies.rename(columns={'name':'Company name','ticker':'Ticker'})[['Company name','Ticker']],height=280,use_container_width=True,hide_index=True)
             st.download_button('Download company names',companies.to_csv(index=False),f'{scope}-{cat}-companies.csv','text/csv',key=key+'-companies')
+            from frontend.exposure_leadership import render as render_leadership
+            render_leadership(reader,ref,manifest,scope,cat,links,companies,rows,columns,key)
         st.download_button('Download exposure matrix',values.to_csv(),f'{scope}-{cat}-exposure.csv','text/csv',key=key+'-matrix')
