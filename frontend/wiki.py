@@ -1,6 +1,6 @@
 """Searchable documentation for the active dashboard; no warehouse queries."""
 ARTICLES = {
-'19 · Sector and factor exposure': "Sector Rotation and Factor Rotation include a collapsible Sector × Factor exposure heatmap for USA and India. Sector view = unique holdings in sector and factor / all verified holdings in sector × 100. Factor view = unique holdings in factor and sector / all holdings in factor × 100. Factor memberships overlap, so sector rows can exceed 100%; factor rows reconcile to 100% including unavailable sector classification. Use Display as to switch between percentage and number of unique holdings. Companies behind the exposure lets you select a row and column and inspect full company names and tickers, including unavailable-sector members in Factor Rotation. Both modes use the same membership intersection. Both company selectors support multiple selections; leaving either empty means All. Companies match any selected group within each selector and both selectors together. An empty second selector includes the full eligible base, even without a matching factor or sector. Companies are deduplicated across selected groups; the company export respects these filters. The heatmap itself remains the full exposure matrix. Counts use equal-weight membership, not official fund weights or market capitalization. Source: holdings/{market}-membership.parquet and rotation.flow_dashboard.mapping; no new warehouse tables. India size factors use official Nifty 100 (Large Cap), Nifty Midcap 150 (Mid Cap), and Nifty Smallcap 250 (Small Cap) constituent snapshots. These indices remain available under Assets and are also published as Factors; no market-cap estimates are used. Conflicting size memberships are excluded pending reconciliation. Coverage and unique totals can change as new constituents arrive. Current membership only, independent of historical rotation filters. Global and official weighted exposure are not implemented. Zero means no observed intersection in the published universe, not proof of no exposure in the full market.",
+'19 · Sector and factor exposure': "Sector Rotation and Factor Rotation include a collapsible Sector × Factor exposure heatmap for USA and India. Sector view = unique holdings in sector and factor / all verified holdings in sector × 100. Factor view = unique holdings in factor and sector / all holdings in factor × 100. Factor memberships overlap, so sector rows can exceed 100%; factor rows reconcile to 100% including unavailable sector classification. Use Display as to switch between percentage and number of unique holdings. Companies behind the exposure lets you select a row and column and inspect full company names and tickers, including unavailable-sector members in Factor Rotation. Both modes use the same membership intersection. See article 20 for the company research table, leadership and rank migration. Both company selectors support multiple selections; leaving either empty means All. Companies match any selected group within each selector and both selectors together. An empty second selector includes the full eligible base, even without a matching factor or sector. Companies are deduplicated across selected groups; the company export respects these filters. The heatmap itself remains the full exposure matrix. Counts use equal-weight membership, not official fund weights or market capitalization. Source: holdings/{market}-membership.parquet and rotation.flow_dashboard.mapping; no new warehouse tables. India size factors use official Nifty 100 (Large Cap), Nifty Midcap 150 (Mid Cap), and Nifty Smallcap 250 (Small Cap) constituent snapshots. These indices remain available under Assets and are also published as Factors; no market-cap estimates are used. Conflicting size memberships are excluded pending reconciliation. Coverage and unique totals can change as new constituents arrive. Current membership only, independent of historical rotation filters. Global and official weighted exposure are not implemented. Zero means no observed intersection in the published universe, not proof of no exposure in the full market.",
 
 '18 · Leadership and attribution': "Select a sector, industry or factor. Use compact workspaces for overview, movers, relative leadership, money flow and holding intelligence. Sectoral index attribution is removed; underlying memberships are retained. Covered equal-weight basket return is the mean of member returns; each contribution is member return divided by covered count. Contributions reconcile to the covered basket, not an official index. Relative price return subtracts the basket return; relative monetary flow subtracts peer-excluded turnover-weighted flow. All values are percentage points except monetary pressure. Eight observation windows use common published price endpoints. Current membership is not point-in-time. Missing industries and unresolved classifications are excluded. The cross-group table preserves overlapping memberships; do not add their contributions. No new warehouse tables or publication files are required.",
 '01 · Start here': '''Use **Global / USA / India** to select a market, then select an analytical workspace. Rotation measures relative price performance; Money Flow measures estimated trading pressure using daily high, low, close and volume. These are different concepts and can disagree. Start with market leadership or sector net flow, then inspect the underlying exposures and holdings. Money Flow is available for USA and India only. Missing values mean unavailable, not zero. All examples in this Wiki are hypothetical.''',
@@ -22,7 +22,86 @@ ARTICLES = {
 '17 · Fundamentals, macro and glossary': '''Reference definitions from earlier modules: revenue growth = current/prior revenue −1; margin = profit/revenue; ROE = net income/average equity; ROIC = NOPAT/average invested capital; free cash flow = operating cash flow − capital expenditure; P/E = price/EPS. Negative denominators and bank accounting require care. Intermarket ratios divide paired prices and rebase to 100. VIX/India VIX measure implied volatility, not direction. Reported FII/FPI and DII net flows = purchases minus sales; these differ from CMF pressure. Legacy price breadth counts eligible holdings above a moving average; Money Flow breadth uses CMF >0.05 instead. OHLCV = open, high, low, close, volume; ETF = exchange-traded fund; ISIN = International Securities Identification Number; pp = percentage points; YTD = year to date. Source inventories: global_core/market_inventory.json, global_core/holdings_urls.json, india/india_index_sources.json, india/asset_sources.json. No new external provider is required for Money Flow.''',
 }
 
-ARTICLES['20 · Exposure leadership and rank migration'] = '''Companies behind exposure offers opt-in peer-relative analysis. Returns use common session endpoints; relative return subtracts the covered equal-weight peer mean (minimum two peers). Percentile = 100 × (average ascending rank − 1)/(covered peers − 1). Historical ranks use the selected rolling window at earlier session endpoints; current memberships are backcast. Emerging: prior 3M percentile ≤40, improvement ≥20 points and positive 1M excess. Deteriorating: prior percentile ≥70 or positive 6M excess, decline ≥20 points and negative 1M excess. Recovering: negative 6M excess and improvement ≥10 points. Established: positive 6M and 1M excess and percentile ≥70. Persistent lagger: negative 6M and 1M excess. Rules applied in that order after missing-data checks. Counts are company–peer relationships; unique company count is separate. Money flow is latest published CMF/RVOL, not actual institutional flows. No valuation or validated trading signals.'''
+ARTICLES['20 · Exposure leadership and rank migration'] = """**Purpose:** identify current leaders and laggers, recovering companies and weakening former leaders within Companies behind the exposure (USA and India). This is a price-relative research screen, not a valuation or trading signal.
+
+### Controls and coverage
+
+Open Sector Rotation or Factor Rotation → Companies behind the exposure. Empty sector/factor selection means All; multiple selections match any group within a selector and both selectors together. Show membership list only bypasses leadership analysis. Compare against selects Factor, Sector, Industry or Market. The comparison uses the full covered published peer group, before narrowing the displayed companies. It is not the official index return. Industry classification may be unavailable. Return / rank window controls current Status and the rolling return used for percentile history; lifecycle also uses fixed 1M and 6M excess returns. The exposure heatmap itself remains membership-only.
+
+### Summary metrics
+
+| Metric | Definition |
+|---|---|
+| Companies | Unique selected holdings, including holdings without a verified peer relationship |
+| Leaders / Laggers | Peer relationships with positive / negative excess return in the selected window |
+| Emerging / recovering | Relationships classified Emerging leader or Recovering |
+| Weakening | Relationships classified Deteriorating leader |
+| Unavailable relationships | Missing current relative return; lifecycle availability is a separate check |
+
+Metrics are calculated before the research-view, search and status filters. A company can have several factor relationships and different statuses in each. Counts other than Companies refer to relationships; do not sum them as unique companies. Neutral relationships are not included in Leaders or Laggers. The caption reports latest price date and peer coverage.
+
+### Table columns and units
+
+| Column | Interpretation |
+|---|---|
+| Company / Peer group | Full name and comparison group |
+| Lifecycle | Rule-based leadership development stage |
+| Status | Leader, Lagger, Neutral or Unavailable for selected window |
+| Relative 1M, 3M, 6M, 1Y (and selected period) | Company return minus covered peer mean, in percentage points |
+| Prior 6M, Prior 3M, Prior 1M | Historical percentiles using the same selected rolling return window |
+| Percentile | Current peer-relative percentile, 0–100; higher is stronger |
+| Rank change (3M) | Current percentile minus percentile three months ago, in percentile points |
+| Covered peers | Number of valid returns in the peer group, including the company |
+
+Return = 100 × (ending price / base price − 1). Peer return = arithmetic mean of valid company returns, including the company itself. Relative return = company return − peer return; at least two covered peers are required. Example: company +15%, peers +5%, excess +10 percentage points. A company falling 5% while peers fall 15% is also a leader (+10 points). The frontend displays excess with a percent sign but the unit is percentage points; 10.31 means 10.31 points, never 1,031%. CSV Return columns are percentages and Relative columns are percentage points. Positive/negative status uses a numerical tolerance of 0.000000001 points; values within tolerance are Neutral.
+
+Price windows use common published session offsets: 1D=1, 1W=5, 1M=21, 3M=63, 6M=126, 9M=189, 1Y=252; YTD uses the last common session before January 1. Missing endpoint/base prices remain unavailable. Exact duplicate price rows are collapsed and conflicting ticker/date rows removed. Nonpositive/nonfinite prices are excluded. These are observation offsets, not calendar-month returns.
+
+### Historical rank migration
+
+Percentile = 100 × (average ascending rank − 1)/(covered peers − 1); ties use average rank. At least two valid returns are required. Historical snapshots use the same selected rolling return window at earlier endpoints (5, 21, 63 and 126 sessions ago). Example: current percentile 65, prior 3M percentile 25 → +40 percentile points. This is neither a 40% return nor necessarily 40 ranking positions. A rise from 5 to 25 still leaves the company relatively weak. Current membership is applied retrospectively and covered peers may change between dates; historical ranks are not point-in-time backtests.
+
+### Lifecycle rules (first matching rule wins)
+
+| Stage | Exact rule |
+|---|---|
+| Unavailable | Missing prior 3M percentile, current percentile, 1M or 6M excess |
+| Deteriorating leader | Prior 3M percentile ≥70 OR 6M excess >0; AND rank change ≤−20; AND 1M excess <0 |
+| Emerging leader | Prior 3M percentile ≤40; rank change ≥20; 1M excess >0 |
+| Recovering | 6M excess <0; rank change ≥10 |
+| Established leader | 6M and 1M excess >0; current percentile ≥70 |
+| Persistent lagger | 6M and 1M excess <0 |
+| Mixed / watch | No preceding rule matches |
+
+Rank change in these rules is always the 3M percentile change. Recovering can still be a current Lagger. Money flow and fundamentals do not enter these rules. Thresholds are exploratory, not historically calibrated.
+
+### Research views
+
+| View | What it shows / default order |
+|---|---|
+| All companies | Relative return table; selected-window excess descending |
+| Emerging & recovering | Emerging and Recovering stages; 3M rank change descending |
+| Weakening leaders | Deteriorating leaders; 3M rank change ascending |
+| Rank migration | Historical and current percentiles, rank change, covered peers; 3M change descending |
+| Money flow | Available latest published 1W/1M/3M Chaikin Money Flow (CMF), relative volume (RVOL), as-of date; 3M rank change descending |
+| Company history | Select a company; percentile line by peer group, sampled at historical session endpoints (roughly monthly, plus specified offsets), up to 252 sessions back where available |
+
+Search by company name or ticker; optionally filter Status. Table sorting can be changed interactively. Download results exports the filtered analytical rows (all available fields, not only visible columns). Money flow is a separate confirmation layer; CMF ranges −1 to +1 and RVOL compares 20-session to 50-session average volume. Check its own as-of date. It is not observed institutional buying or selling.
+
+### How to interpret recovery and deterioration
+
+Hypothetical examples (relative returns in percentage points):
+
+| Pattern | 1Y | 6M | 3M | 1M | 3M rank change | Interpretation |
+|---|---:|---:|---:|---:|---:|---|
+| Recovery | −34 | −8 | −4 | +10 | +10 | Recent outperformance after long weakness |
+| Weak recovery | −84 | −36 | −17 | −15 | +11 | Rank improving but still underperforming |
+| Gradual improvement | −8 | −1 | +1 | +2 | +15 | Developing relative strength |
+| Renewed leadership | +15 | −7 | −9 | +10 | +17 | Recent strength after intermediate weakness |
+| Potential deterioration | +40 | +20 | −3 | −8 | −30 | Former strength weakening; investigate prior percentile |
+
+These patterns are descriptive, not guaranteed lifecycle labels without all rule inputs. For bottom research, inspect prior and current percentile, recent excess and money flow. For top research, inspect formerly high ranks, declining excess and deteriorating pressure. Relative strength alone does not establish absolute price gains, undervaluation, business recovery or a market top. Fundamental valuation, distance from highs/lows, lifecycle duration, historical industry breadth divergence and unbiased signal validation are not implemented in this workspace. Use Rank migration for prior/current percentiles and CSV for absolute returns. Sources: existing holdings membership and annual price Parquet files, flow latest snapshot; no new warehouse tables.
+"""
 
 def help_topic(topic):
     import streamlit as st
