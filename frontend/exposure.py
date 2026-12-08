@@ -74,7 +74,7 @@ from rotation.flow_dashboard import mapping
 
 
 def render(reader,ref,manifest,scope,cat):
-    st.subheader('Sector × Factor exposure')
+    st.subheader('Sector × Factor exposure' if cat=='sector' else 'Factor × Sector exposure')
     path=f'holdings/{scope.lower()}-membership.parquet'
     if path not in manifest['files']:
         st.info('Verified holdings membership snapshot unavailable for exposure analysis.'); return
@@ -130,8 +130,11 @@ def render(reader,ref,manifest,scope,cat):
         if companies.empty:
             st.info('No observed companies in this intersection.')
         else:
-            st.dataframe(companies.rename(columns={'name':'Company name','ticker':'Ticker'})[['Company name','Ticker']],height=280,use_container_width=True,hide_index=True)
-            st.download_button('Download company names',companies.to_csv(index=False),f'{scope}-{cat}-companies.csv','text/csv',key=key+'-companies')
-            from frontend.exposure_leadership import render as render_leadership
-            render_leadership(reader,ref,manifest,scope,cat,links,companies,rows,columns,key)
+            view=st.radio('Company workspace', ['Leadership analysis','Membership list'], horizontal=True, key=key+'-company-view')
+            if view=='Membership list':
+                st.dataframe(companies.rename(columns={'name':'Company name','ticker':'Ticker'})[['Company name','Ticker']],height=280,use_container_width=True,hide_index=True)
+                st.download_button('Download company names',companies.to_csv(index=False),f'{scope}-{cat}-companies.csv','text/csv',key=key+'-companies')
+            else:
+                from frontend.exposure_leadership import render as render_leadership
+                render_leadership(reader,ref,manifest,scope,cat,links,companies,rows,columns,key)
         st.download_button('Download exposure matrix',values.to_csv(),f'{scope}-{cat}-exposure.csv','text/csv',key=key+'-matrix')
