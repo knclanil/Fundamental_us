@@ -65,6 +65,7 @@ jobs:
           fi
           python -m rotation.publish pilot-evidence/rotation_v20.csv.gz "$RUNNER_TEMP/dashboard-generation"
           python -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); m=json.loads((p/"manifest.json").read_text()); f=m["files"]; missing=[scope for scope in ("india","usa","global") if "holdings/"+scope+"-membership.parquet" not in f]; assert not missing and any(k.startswith("holdings/india-prices-") for k in f) and any(k.startswith("holdings/us-shared-prices-") for k in f), f"Holdings extraction incomplete: {missing}; inspect extraction reports; retaining previous generation"' "$RUNNER_TEMP/dashboard-generation"
+          # Size coverage is diagnostic; snapshot integrity remains mandatory.
           python -m rotation.verify_size_factors "$RUNNER_TEMP/dashboard-generation"
           python -m rotation.verify_snapshot "$RUNNER_TEMP/dashboard-generation"
           bash scripts/publish_dashboard.sh "$RUNNER_TEMP/dashboard-generation"

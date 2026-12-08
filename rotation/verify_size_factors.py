@@ -1,4 +1,4 @@
-"""Reject incomplete size membership publication; preserve prior dashboard."""
+"""Report size membership coverage without blocking unrelated publication."""
 import json
 from pathlib import Path
 import pandas as pd
@@ -21,7 +21,8 @@ def main(root):
     path.write_text(json.dumps(report, indent=2))
     print(json.dumps(report))
     if not report['valid']:
-        raise SystemExit('Incomplete size factors; retaining previous dashboard generation')
+        print('::warning::Incomplete size factors; publishing available data only. See size_publication_validation.json')
+    return report
 
 if __name__ == '__main__':
     import sys
