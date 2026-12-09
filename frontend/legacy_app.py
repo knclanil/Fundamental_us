@@ -12,7 +12,7 @@ def reader(repo,token,local):return Reader(repo,token,local)
 def secret(key,default):
     try:return st.secrets.get(key,default)
     except FileNotFoundError:return default
-r=reader(os.getenv('DASHBOARD_REPO',secret('DASHBOARD_REPO','knclanil/Fundamental_us')),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''))
+r=reader(os.getenv('DASHBOARD_REPO',secret('DASHBOARD_REPO','knclanil/MarketAnalytics')),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''))
 try:ref,m=r.manifest()
 except RuntimeError as exc:
     st.error('No published dashboard generation available.')

@@ -22,7 +22,7 @@ a,b,c=st.columns(3);scope=a.selectbox('Universe',['Global','USA','India'],format
 m={};r=None
 if mode=='Published':
     try:
-        r=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest();p,nodes,edges,holdings,caps,volumes=published(r,ref,m,scope)
+        r=reader(secret('DASHBOARD_REPO','knclanil/MarketAnalytics'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest();p,nodes,edges,holdings,caps,volumes=published(r,ref,m,scope)
     except Exception as e:st.error('Published data unavailable: '+str(e));st.stop()
     st.caption('Published snapshot • '+m['published_at']+' • native return bases; cross-currency comparisons not normalized')
     if r.warning:st.warning(r.warning)

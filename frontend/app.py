@@ -37,7 +37,7 @@ if scope=='Wiki':
         st.dataframe(pd.DataFrame([{'Category':c,'Exposure':n,'Source identifier':t} for c in (['country','asset','sector','factor'] if market=='Global' else ['asset','sector','factor']) for t,n in universe(market,c).items()]),hide_index=True)
     st.subheader('Published instrument completeness')
     try:
-        ar=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL','')); af,am=ar.manifest()
+        ar=reader(secret('DASHBOARD_REPO','knclanil/MarketAnalytics'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL','')); af,am=ar.manifest()
         if am.get('instrument_audit'):
             audit=ar.read(af,am,am['instrument_audit'])
             st.dataframe(audit,hide_index=True,use_container_width=True)
@@ -48,7 +48,7 @@ if scope=='Wiki':
 cat=st.radio('Rotation',['country','asset','sector','factor','holdings'] if scope=='Global' else ['asset','sector','factor','holdings','flow','attribution'],format_func=lambda x:'Leadership & Attribution' if x=='attribution' else 'Money Flow' if x=='flow' else 'Holdings Intelligence' if x=='holdings' else x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
 key=scope+':'+cat+':'
 try:
-    r=reader(secret('DASHBOARD_REPO','knclanil/Fundamental_us'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest()
+    r=reader(secret('DASHBOARD_REPO','knclanil/MarketAnalytics'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest()
     if cat=='attribution':
         from frontend.attribution import render
         render(r,ref,m,scope);st.stop()
