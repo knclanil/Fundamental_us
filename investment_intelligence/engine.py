@@ -55,7 +55,7 @@ def analyze(raw,metadata,as_of):
         d=r.to_dict(); debt=r.debt if market=='India' else r.short_debt+r.long_debt; prevdebt=p.get('debt',np.nan) if market=='India' else p.get('short_debt',np.nan)+p.get('long_debt',np.nan)
         tax=div(r.tax,r.pretax); nopat=r.ebit*(1-tax) if 0<=tax<=.5 else np.nan
         capital=r.equity+debt-r.cash; prevcapital=p.get('equity',np.nan)+prevdebt-p.get('cash',np.nan)
-        roic=div(nopat,(capital+prevcapital)/2) if min(capital,prevcapital)>0 else np.nan
+        roic=div(nopat,(capital+prevcapital)/2) if finite(capital) and finite(prevcapital) and min(capital,prevcapital)>0 else np.nan
         fcf=r.ocf-abs(r.capex); margin=div(r.ebit,r.revenue)
         prior=h[(r.period_end-h.period_end).dt.days.between(1050,1140)]
         def cagr(k):

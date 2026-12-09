@@ -1,10 +1,10 @@
-name: Investment Intelligence V1
+name: Investment Intelligence V2 integration
 on:
   workflow_dispatch:
   schedule:
-    - cron: '43 11 * * 1'
+    - cron: '43 11 * * *'
 permissions:
-  contents: read
+  contents: write
   id-token: write
 concurrency:
   group: investment-intelligence
@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      INVESTMENT_ENABLE_WRITES: ${{ vars.INVESTMENT_ENABLE_WRITES }}
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET || vars.BIGQUERY_DATASET }}
       BIGQUERY_LOCATION: ${{ secrets.BIGQUERY_LOCATION || vars.BIGQUERY_LOCATION }}
@@ -29,7 +30,23 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT }}
           project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
-      - run: python -m investment_intelligence.job --metadata investment_intelligence/metadata.csv
+      - name: Restore previous research snapshot
+        run: |
+          mkdir -p investment-output
+          if git ls-remote --exit-code origin refs/heads/investment-data; then
+            git fetch --depth=1 origin refs/heads/investment-data
+            git archive FETCH_HEAD | tar -x -C investment-output
+          fi
+      - run: python -m investment_intelligence.integration
+      - name: Publish research branch
+        run: |
+          old=$(git ls-remote origin refs/heads/investment-data | cut -f1)
+          export GIT_INDEX_FILE=$(mktemp)
+          rm "$GIT_INDEX_FILE"
+          git --git-dir="$PWD/.git" --work-tree="$PWD/investment-output" add -f --all -- "$PWD/investment-output"
+          tree=$(git write-tree)
+          commit=$(git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit-tree "$tree" -m 'Publish investment research')
+          git push --force-with-lease="refs/heads/investment-data:$old" origin "$commit:refs/heads/investment-data"
       - uses: actions/upload-artifact@v4
         with:
           name: investment-intelligence-${{ github.run_id }}

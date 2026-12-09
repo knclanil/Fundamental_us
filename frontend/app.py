@@ -23,11 +23,15 @@ def reader(repo,token,local):return Reader(repo,token,local)
 def secret(k,d):
     try:return st.secrets.get(k,d)
     except (FileNotFoundError,KeyError):return d
-scope=st.radio('Market',['Global','USA','India','Wiki'],horizontal=True,key='market_navigation',label_visibility='collapsed')
+scope=st.radio('Market',['Global','USA','India','Investment Intelligence','Wiki'],horizontal=True,key='market_navigation',label_visibility='collapsed')
 with st.sidebar:
     st.header('Market navigation')
-    for market in ['Global','USA','India','Wiki']:
+    for market in ['Global','USA','India','Investment Intelligence','Wiki']:
         st.button(market, key='nav_'+market, use_container_width=True, disabled=scope==market, on_click=lambda m=market: st.session_state.update(market_navigation=m))
+if scope=='Investment Intelligence':
+    from frontend.investment import render
+    render(reader(secret('DASHBOARD_REPO','knclanil/MarketAnalytics'),secret('DASHBOARD_TOKEN',''),os.getenv('INVESTMENT_LOCAL','')))
+    st.stop()
 if scope=='Wiki':
     st.title('Analytical Wiki')
     from frontend.wiki import render_wiki
