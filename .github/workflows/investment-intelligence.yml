@@ -1,0 +1,37 @@
+name: Investment Intelligence V1
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 11 * * 1'
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: investment-intelligence
+  cancel-in-progress: false
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+      BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET || vars.BIGQUERY_DATASET }}
+      BIGQUERY_LOCATION: ${{ secrets.BIGQUERY_LOCATION || vars.BIGQUERY_LOCATION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-bigquery.txt pandas numpy pytest
+      - run: python -m pytest investment_intelligence/test_engine.py -q
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+      - run: python -m investment_intelligence.job --metadata investment_intelligence/metadata.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: investment-intelligence-${{ github.run_id }}
+          path: investment-output/
+          retention-days: 30

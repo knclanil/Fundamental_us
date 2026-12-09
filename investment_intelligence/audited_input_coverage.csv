@@ -1,0 +1,43 @@
+market,input,label,unit,companies,valid_cells,status
+USA,revenue,revenue,USD,2527,12021,observed
+USA,income,net_income,USD,2785,13466,observed
+USA,ebit,operating_income,USD,2199,10515,observed
+USA,equity,equity,USD,2696,12972,observed
+USA,assets,assets,USD,2790,13422,observed
+USA,cash,cash,USD,2510,11760,observed
+USA,ocf,operating_cash_flow,USD,2767,13296,observed
+USA,capex,capex,USD,2142,10007,observed
+USA,eps,eps_diluted,USD/shares,2708,12935,observed
+USA,shares,shares,shares,2154,10020,observed
+USA,debt,,USD,0,0,missing mapping or coverage
+USA,short_debt,short_term_debt,USD,1370,5512,observed
+USA,long_debt,long_term_debt,USD,1860,8003,observed
+USA,tax,income_tax,USD,2724,12930,observed
+USA,pretax,pretax_income,USD,2490,11681,observed
+USA,interest,interest_expense,USD,1831,6228,observed
+USA,gross,gross_profit,USD,1169,5463,observed
+USA,current_assets,current_assets,USD,2185,10447,observed
+USA,current_liabilities,current_liabilities,USD,2186,10449,observed
+USA,da,depreciation_amortization,USD,1814,8371,observed
+USA,dividends,dividends_paid,USD,662,2911,observed
+India,revenue,Total Revenue,INR,748,2966,observed
+India,income,Net Income,INR,748,2960,observed
+India,ebit,Operating Income,INR,679,2690,observed
+India,equity,Common Stock Equity,INR,749,2964,observed
+India,assets,Total Assets,INR,749,2964,observed
+India,cash,Cash And Cash Equivalents,INR,749,2964,observed
+India,ocf,Operating Cash Flow,INR,739,2926,observed
+India,capex,Capital Expenditure,INR,745,2946,observed
+India,eps,Diluted EPS,INR/share,747,2951,observed
+India,shares,Ordinary Shares Number,SHARES,751,2968,observed
+India,debt,Total Debt,INR,745,2938,observed
+India,short_debt,,INR,0,0,missing mapping or coverage
+India,long_debt,,INR,0,0,missing mapping or coverage
+India,tax,Tax Provision,INR,748,2960,observed
+India,pretax,Pretax Income,INR,747,2956,observed
+India,interest,Interest Expense,INR,748,2961,observed
+India,gross,Gross Profit,INR,676,2677,observed
+India,current_assets,Current Assets,INR,680,2684,observed
+India,current_liabilities,Current Liabilities,INR,680,2685,observed
+India,da,Depreciation And Amortization,INR,738,2922,observed
+India,dividends,Cash Dividends Paid,INR,596,2164,observed
