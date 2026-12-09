@@ -7,13 +7,34 @@ from frontend.investment_table import GROUPS,LABELS,PERCENT
 def render(reader,market):
     st.caption('Current holdings applied retrospectively • latest-revision financials • exact period ends, not synchronized fiscal quarters. Quarterly cash flow and annualized capital returns are suppressed until certified.')
     markets=['USA','India'] if market=='All' else [market]
+    def failure(path, branch, exc):
+        status=getattr(getattr(exc,'response',None),'status_code',None)
+        reason={404:'File or branch not found, or token lacks access',403:'Access denied or API rate limit',401:'Invalid or expired token'}.get(status,type(exc).__name__)
+        st.warning(f'{branch}/{path}: {reason}'+(f' (HTTP {status})' if status else ''))
     try:
         ref,manifest=reader.manifest()
-        links=pd.concat([reader.read(ref,manifest,f'flow/{m.lower()}-mapping.parquet').assign(market=m) for m in markets],ignore_index=True)
-        ids=pd.read_csv(io.BytesIO(reader.get('history-identities.csv','investment-data')),dtype={'company_id':str})
-        hist=pd.concat([pd.read_parquet(io.BytesIO(reader.get(f'history-{m}.parquet','investment-data'))) for m in markets],ignore_index=True)
     except Exception as e:
-        st.warning(f'Historical snapshot or holdings mapping unavailable ({type(e).__name__}). Check publication workflow.');return
+        failure('manifest.json','dashboard-data',e);return
+    try:
+        ids=pd.read_csv(io.BytesIO(reader.get('history-identities.csv','investment-data')),dtype={'company_id':str})
+    except Exception as e:
+        failure('history-identities.csv','investment-data',e);return
+    mappings=[]; histories=[]
+    for m in markets:
+        path=f'flow/{m.lower()}-mapping.parquet'
+        try:
+            mapping=reader.read(ref,manifest,path).assign(market=m)
+        except Exception as e:
+            failure(path,'dashboard-data',e);continue
+        path=f'history-{m}.parquet'
+        try:
+            history=pd.read_parquet(io.BytesIO(reader.get(path,'investment-data')))
+        except Exception as e:
+            failure(path,'investment-data',e);continue
+        mappings.append(mapping);histories.append(history)
+    if not mappings:
+        st.info('No market has both historical financial data and holdings mapping. Check the Investment Intelligence and Global and India Market Acquisition workflows.');return
+    links=pd.concat(mappings,ignore_index=True);hist=pd.concat(histories,ignore_index=True)
     links=links[links.level.isin(['Sector','Factor','Sectoral Index'])]; a,b=st.columns(2)
     sectors=a.multiselect('Sectors',sorted(links.loc[links.level.eq('Sector'),'group'].unique())); factors=b.multiselect('Factors',sorted(links.loc[links.level.eq('Factor'),'group'].unique())); match=b.checkbox('Match all selected factors')
     universe=links[['market','ticker','name']].drop_duplicates(['market','ticker'])

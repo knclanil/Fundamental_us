@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements-bigquery.txt pandas numpy pytest
+      - run: pip install -r requirements-bigquery.txt pandas numpy pytest pyarrow
       - run: python -m pytest investment_intelligence -q
       - uses: google-github-actions/auth@v2
         with:
@@ -38,6 +38,9 @@ jobs:
             git archive FETCH_HEAD | tar -x -C investment-output
           fi
       - run: python -m investment_intelligence.integration
+      - name: Validate historical publication files
+        run: |
+          python -m investment_intelligence.validate_history
       - name: Publish research branch
         run: |
           set -euo pipefail
@@ -49,6 +52,7 @@ jobs:
           tree=$(git write-tree)
           commit=$(git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit-tree "$tree" -m 'Publish investment research')
           git push --force-with-lease="refs/heads/investment-data:$old" origin "$commit:refs/heads/investment-data"
+          test "$(git ls-remote origin refs/heads/investment-data | cut -f1)" = "$commit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
