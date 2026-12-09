@@ -38,10 +38,15 @@ def queries(ref, names):
 
 def run(client,bq,dataset,out,budget=256*MIB):
     out=Path(out); out.mkdir(parents=True,exist_ok=True)
-    report={'started':datetime.now(timezone.utc).isoformat(),'budget_bytes':budget,'reserved_bytes':0,'billed_bytes':0,'checks':{},'tables':[]}
+    report={'started':datetime.now(timezone.utc).isoformat(),'budget_bytes':budget,'reserved_bytes':0,'billed_bytes':0,'checks':{},'tables':[],'metadata_errors':[]}
     try:
         for item in client.list_tables(dataset):
-            t=client.get_table(item.reference)
+            try:
+                t=client.get_table(item.reference)
+            except Exception as exc:
+                report['metadata_errors'].append({'table':item.table_id,'error':str(exc)})
+                print(f"Metadata error for {item.table_id}: {exc}", flush=True)
+                continue
             report['tables'].append(dict(name=t.table_id,type=t.table_type,rows=t.num_rows,bytes=t.num_bytes,modified=t.modified,schema=[s.to_api_repr() for s in t.schema]))
         names={t['name'] for t in report['tables']}
         for name,sql in queries(lambda n:f'`{dataset}.{n}`',names):
@@ -64,16 +69,30 @@ def run(client,bq,dataset,out,budget=256*MIB):
                 check.update(status='OK',rows=rows.total_rows)
             except Exception as exc:
                 check.update(status='ERROR',error=str(exc))
-        report['status']='COMPLETE' if report['checks'] and all(c['status']=='OK' for c in report['checks'].values()) else 'PARTIAL'
+                print(f'{name}: {exc}', flush=True)
+        report['status']='COMPLETE' if not report['metadata_errors'] and report['checks'] and all(c['status']=='OK' for c in report['checks'].values()) else 'PARTIAL'
     except Exception as exc:
-        report.update(status='FAILED',error=str(exc))
+        report.update(status='FAILED',error=str(exc),error_type=type(exc).__name__)
+        print(f'Audit failed: {type(exc).__name__}: {exc}', flush=True)
     finally:
         (out/'audit.json').write_text(json.dumps(report,indent=2,default=str))
     return report
 
 if __name__=='__main__':
     from google.cloud import bigquery as bq
-    client=bq.Client(project=os.environ['GCP_PROJECT_ID'],location=os.environ['BIGQUERY_LOCATION'])
-    result=run(client,bq,client.project+'.'+os.environ['BIGQUERY_DATASET'],'fundamental-audit')
+    try:
+        project=os.environ['GCP_PROJECT_ID'].strip()
+        dataset=os.environ['BIGQUERY_DATASET'].strip()
+        location=os.environ.get('BIGQUERY_LOCATION','').strip() or None
+        if not project or not dataset:
+            raise ValueError('GCP_PROJECT_ID and BIGQUERY_DATASET must be configured')
+        dataset=dataset if '.' in dataset else project+'.'+dataset
+        client=bq.Client(project=project,location=location)
+        result=run(client,bq,dataset,'fundamental-audit')
+    except Exception as exc:
+        out=Path('fundamental-audit'); out.mkdir(exist_ok=True)
+        result={'status':'FAILED','billed_bytes':0,'error':str(exc),'error_type':type(exc).__name__}
+        (out/'audit.json').write_text(json.dumps(result,indent=2))
+        print(f'Audit initialization failed: {type(exc).__name__}: {exc}',flush=True)
     print(result['status'],result['billed_bytes'])
     if result['status']=='FAILED': raise SystemExit(1)
