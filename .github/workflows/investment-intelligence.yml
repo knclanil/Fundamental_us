@@ -1,4 +1,4 @@
-name: Investment Intelligence V2 integration
+name: 03 | Investment intelligence and publication
 on:
   workflow_dispatch:
   schedule:
@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements-bigquery.txt pandas numpy pytest
-      - run: python -m pytest investment_intelligence/test_engine.py -q
+      - run: python -m pytest investment_intelligence -q
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -40,6 +40,7 @@ jobs:
       - run: python -m investment_intelligence.integration
       - name: Publish research branch
         run: |
+          set -euo pipefail
           old=$(git ls-remote origin refs/heads/investment-data | cut -f1)
           export GIT_INDEX_FILE=$(mktemp)
           rm "$GIT_INDEX_FILE"
@@ -48,6 +49,7 @@ jobs:
           commit=$(git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit-tree "$tree" -m 'Publish investment research')
           git push --force-with-lease="refs/heads/investment-data:$old" origin "$commit:refs/heads/investment-data"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: investment-intelligence-${{ github.run_id }}
           path: investment-output/

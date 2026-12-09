@@ -1,4 +1,4 @@
-name: SEC Fundamentals (Manual)
+name: Maintenance | SEC Fundamentals (Manual)
 on:
   workflow_dispatch:
     inputs:

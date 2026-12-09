@@ -1,4 +1,4 @@
-name: MarketAnalytics - BigQuery Fundamental Audit
+name: 04 | Financial coverage audit
 on:
   workflow_dispatch:
     inputs:

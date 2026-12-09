@@ -1,4 +1,4 @@
-name: BigQuery - Connection Test
+name: Maintenance | BigQuery - Connection Test
 on:
   workflow_dispatch:
 permissions:

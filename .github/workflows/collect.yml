@@ -1,5 +1,5 @@
 # v3.2.2 - enabled collection, Alpha Vantage secret preflight, backup and safe push.
-name: Market Data Collection
+name: Maintenance | Market Data Collection
 on:
   workflow_dispatch:
     inputs:
