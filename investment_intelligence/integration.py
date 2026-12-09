@@ -60,10 +60,15 @@ def main():
     if cert.exists():
         v=pd.read_csv(cert,dtype={'company_id':str});v=v[v.valid_until>=today];meta=meta.drop(columns=['per_share_verified','bridge_verified']).merge(v[['market','company_id','per_share_verified','bridge_verified']],how='left',validate='one_to_one');
         for k in ['per_share_verified','bridge_verified']:meta[k]=meta[k].astype(str).str.lower().eq('true')
-    x=enrich(analyze(raw,meta,today));out=Path('investment-output');out.mkdir(exist_ok=True);prev=out/'opportunities.csv';old=pd.read_csv(prev,dtype={'company_id':str}) if prev.exists() else x.iloc[:0];
+    x=enrich(analyze(raw[raw.frequency.str.lower().eq("annual")],meta,today));out=Path('investment-output');out.mkdir(exist_ok=True);prev=out/'opportunities.csv';old=pd.read_csv(prev,dtype={'company_id':str}) if prev.exists() else x.iloc[:0];
     if x.empty or set(x.market)!={'USA','India'}:raise RuntimeError('Incomplete market snapshot')
     history=out/'events.csv';e=pd.DataFrame(events(old,x,today),columns=['market','company_id','watchlist','event','as_of']);e=pd.concat([pd.read_csv(history,dtype={'company_id':str}),e],ignore_index=True).drop_duplicates() if history.exists() else e;e.to_csv(history,index=False)
     pd.DataFrame(sorted(memberships(x)),columns=['market','company_id','watchlist']).to_csv(out/'watchlists.csv',index=False);x.to_csv(prev,index=False);x[['market','company_id','coverage','missing_inputs']].to_csv(out/'coverage.csv',index=False)
+    from .history import calculate
+    hist=calculate(raw)
+    for market,g in hist.groupby('market'):
+        g.to_parquet(out/f'history-{market}.parquet',index=False,compression='zstd')
+    meta[['market','company_id','ticker','name','industry']].to_csv(out/'history-identities.csv',index=False)
     if os.getenv('INVESTMENT_ENABLE_WRITES')=='true':persist(c,ds,x,os.environ['GITHUB_RUN_ID'])
     (out/'report.json').write_text(json.dumps({'as_of':today,'companies':len(x),'quality_available':int(x.quality.notna().sum()),'valuation_available':int(x.dcf_base.notna().sum()),'vintage':'LATEST_NOT_PIT','query_budget_remaining':remaining,'peer_basis':'reported sector proxy in USA; India source industry; market relative return vs covered equal-weight universe'},indent=2))
 if __name__=='__main__':main()

@@ -2,6 +2,7 @@
 import io,json
 import pandas as pd
 import streamlit as st
+from frontend.investment_table import render_table
 
 def render(reader):
     st.title('Investment Intelligence')
@@ -12,7 +13,10 @@ def render(reader):
         st.info('No investment snapshot published yet. The Investment Intelligence workflow must complete successfully.');return
     st.caption(f"As of {report['as_of']} • Annual latest-revision data, not point-in-time certified • USA peer groups use sector proxies")
     a,b,c=st.columns(3);a.metric('Companies',len(x));b.metric('Quality assessed',x.quality.notna().sum());c.metric('DCF available',x.dcf_base.notna().sum())
-    a,b,c=st.columns(3);market=a.selectbox('Market',['All','USA','India']);view=b.selectbox('Research view',['Opportunity Scanner','Business Quality','Economic Moats','Industry Leaders','Intrinsic Valuation','Fundamental Lifecycle','Market Alignment','Watchlists','Monitoring','Data Coverage','Company Research','Methodology','Historical Validation']);search=c.text_input('Company / ticker / peer group')
+    a,b,c=st.columns(3);market=a.selectbox('Market',['All','USA','India']);view=b.selectbox('Research view',['Historical Holdings Comparison','Opportunity Scanner','Business Quality','Economic Moats','Industry Leaders','Intrinsic Valuation','Fundamental Lifecycle','Market Alignment','Watchlists','Monitoring','Data Coverage','Company Research','Methodology','Historical Validation']);search=c.text_input('Company / ticker / peer group')
+    if view=='Historical Holdings Comparison':
+        from frontend.historical import render as historical
+        historical(reader,market);return
     if market!='All':x=x[x.market==market]
     x=x[x[['company_id','ticker','name','industry']].fillna('').astype(str).apply(lambda s:s.str.contains(search,case=False,regex=False)).any(axis=1)]
     if view in ['Watchlists','Monitoring']:
@@ -23,4 +27,4 @@ def render(reader):
     if view=='Company Research':
         if x.empty:st.info('No matching companies');return
         idx=st.selectbox('Company',x.index,format_func=lambda i:f"{x.loc[i,'ticker']} — {x.loc[i,'name']}");st.dataframe(x.loc[idx].rename('Value').astype(str),height=550);return
-    default=['market','ticker','name','industry']+cols[view];selected=st.multiselect('Visible columns',list(x.columns),default=default);st.dataframe(x.sort_values('quality',ascending=False)[selected],height=460,use_container_width=True,hide_index=True);st.download_button('Download filtered research',x.to_csv(index=False),'research.csv')
+    render_table(x.sort_values('quality',ascending=False),view,cols[view])

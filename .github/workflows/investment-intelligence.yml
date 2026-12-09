@@ -44,7 +44,8 @@ jobs:
           old=$(git ls-remote origin refs/heads/investment-data | cut -f1)
           export GIT_INDEX_FILE=$(mktemp)
           rm "$GIT_INDEX_FILE"
-          git --git-dir="$PWD/.git" --work-tree="$PWD/investment-output" add -f --all -- "$PWD/investment-output"
+          root="$PWD"
+          (cd investment-output && git --git-dir="$root/.git" --work-tree="$PWD" add -f --all -- .)
           tree=$(git write-tree)
           commit=$(git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit-tree "$tree" -m 'Publish investment research')
           git push --force-with-lease="refs/heads/investment-data:$old" origin "$commit:refs/heads/investment-data"
