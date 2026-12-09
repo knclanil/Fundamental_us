@@ -1,6 +1,11 @@
 name: MarketAnalytics - BigQuery Fundamental Audit
 on:
   workflow_dispatch:
+    inputs:
+      detailed:
+        description: Include pilot and provenance scans (2 GiB budget)
+        type: boolean
+        default: false
   schedule:
     - cron: '37 9 * * 1'
 permissions:
@@ -17,6 +22,7 @@ jobs:
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       BIGQUERY_DATASET: ${{ secrets.BIGQUERY_DATASET || vars.BIGQUERY_DATASET }}
       BIGQUERY_LOCATION: ${{ secrets.BIGQUERY_LOCATION || vars.BIGQUERY_LOCATION }}
+      AUDIT_DETAILED: ${{ inputs.detailed || false }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
