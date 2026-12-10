@@ -15,7 +15,7 @@ def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
     paths=sorted(p for p in manifest['files'] if p.startswith(prefix))
     if not paths: st.info('Published price history unavailable.'); return
     prices=pd.concat([reader.read(ref,manifest,p) for p in paths],ignore_index=True)
-    z,h=analyze(prices[prices.ticker.isin(links.ticker)],links,level,period)
+    z,h=analyze(prices[prices.ticker.isin(links.ticker)],links,level,period,coverage_anchor=scope=='USA')
     if z.empty: st.info('Verified peer groups or price history unavailable.'); return
     groups=(columns if cat=='sector' else rows) if level=='Factor' else (rows if cat=='sector' else columns) if level=='Sector' else []
     z=z[z.ticker.isin(companies.ticker)]
@@ -28,6 +28,11 @@ def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
     k=st.columns(5)
     for col,label,value in zip(k,['Companies','Leaders','Laggers','Emerging / recovering','Weakening'],[companies.ticker.nunique(),z.Status.eq('Leader').sum(),z.Status.eq('Lagger').sum(),emerging.sum(),weakening.sum()]): col.metric(label,int(value))
     st.caption(f'{h.Date.max().date()} · {len(z)} peer relationships · {z.ticker.nunique()} companies with peer membership · {z.Status.eq("Unavailable").sum()} unavailable relationships · Counts other than Companies refer to relationships.')
+    latest=z['Latest published price date'].max()
+    anchor=z['Analysis date'].max()
+    if anchor<latest:
+        st.warning(f'Common comparison session: {anchor.date()}; newest published price: {latest.date()}. Recent acquisition is incomplete. Rankings use the latest well-covered session, not live prices.')
+    st.caption(f"Selected window coverage: {z.Status.ne('Unavailable').sum()}/{len(z)} relationships. Missing observations are not filled.")
     if view=='Emerging & recovering': z=z[emerging]
     elif view=='Weakening leaders': z=z[weakening]
     with st.expander('Search and filters'):
@@ -37,7 +42,7 @@ def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
     if query: z=z[z.name.astype(str).str.contains(query,case=False,regex=False)|z.ticker.astype(str).str.contains(query,case=False,regex=False)]
     if status: z=z[z.Status.isin(status)]
     if z.empty: st.info('No matching relationships.'); return
-    fields=['name','group','Lifecycle','Status']
+    fields=['name','group','Lifecycle','Status','Price availability','Latest security price date','Covered peers']
     if view=='Rank migration': fields+=['Prior 6M','Prior 3M','Prior 1M','Percentile','Change 3M','Covered peers']
     elif view=='Money flow':
         path='flow/'+scope.lower()+'-latest.parquet'
@@ -52,7 +57,7 @@ def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
         z=z[z.ticker.eq(t)]
         q=h[h.ticker.eq(t)&h.group.isin(z.group)].sort_values('Date')
         fig=px.line(q,x='Date',y='Percentile',color='group',markers=True); fig.update_yaxes(range=[0,100]); fig.update_layout(height=280,margin=dict(l=10,r=10,t=10,b=10)); st.plotly_chart(fig,use_container_width=True)
-    table=z[[f for f in fields if f in z]].rename(columns={'name':'Company','group':'Peer group','Change 3M':'Rank change (3M)'}).copy()
+    table=z[[f for f in dict.fromkeys(fields) if f in z]].rename(columns={'name':'Company','group':'Peer group','Change 3M':'Rank change (3M)'}).copy()
     # price_returns already produces percentage units; relative returns are percentage points.
     formats={f:st.column_config.NumberColumn(format='%.2f%%' if f.startswith('Relative ') else '%.1f') for f in table.select_dtypes(include='number').columns}
     st.caption('Relative returns are percentage-point differences against covered peers.')
