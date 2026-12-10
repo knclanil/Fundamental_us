@@ -1,4 +1,6 @@
 """Compact, table-first exposure research workspace."""
+import inspect
+import logging
 import pandas as pd
 import streamlit as st
 import plotly.express as px
@@ -15,7 +17,17 @@ def render(reader,ref,manifest,scope,cat,links,companies,rows,columns,key):
     paths=sorted(p for p in manifest['files'] if p.startswith(prefix))
     if not paths: st.info('Published price history unavailable.'); return
     prices=pd.concat([reader.read(ref,manifest,p) for p in paths],ignore_index=True)
-    z,h=analyze(prices[prices.ticker.isin(links.ticker)],links,level,period,coverage_anchor=scope=='USA')
+    # Detect a mixed deployment before invoking an incompatible backend.
+    if 'coverage_anchor' not in inspect.signature(analyze).parameters:
+        st.error('Leadership backend is outdated. Deploy rotation/exposure_leadership.py together with frontend/exposure_leadership.py, then reboot the app.')
+        logging.getLogger(__name__).error('Incompatible leadership backend: %s %s', inspect.getfile(analyze), inspect.signature(analyze))
+        return
+    try:
+        z,h=analyze(prices[prices.ticker.isin(links.ticker)],links,level,period,coverage_anchor=scope=='USA')
+    except TypeError:
+        logging.getLogger(__name__).exception('Leadership calculation TypeError; backend=%s', inspect.getfile(analyze))
+        st.error('Leadership calculation failed. The full TypeError and loaded backend path are in the app logs. Other dashboard views remain available.')
+        return
     if z.empty: st.info('Verified peer groups or price history unavailable.'); return
     groups=(columns if cat=='sector' else rows) if level=='Factor' else (rows if cat=='sector' else columns) if level=='Sector' else []
     z=z[z.ticker.isin(companies.ticker)]
