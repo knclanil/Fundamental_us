@@ -22,8 +22,12 @@ def run(prices_only=False):
     try:
         if limit<256*1024**2:
             report['status']='DEFERRED_BUDGET';return
+        # India acquisition may retire physical tables referenced by old views.
+        # Rebind all current views before any holdings extraction.
+        store.run_budget=min(limit,128*1024**2)
+        publish_views(store)
         # Prioritize mandatory holdings extraction within the existing project budget.
-        store.run_budget=min(limit,1024**3)
+        store.run_budget=min(limit,store.bytes+1024**3)
         from rotation.knowledge import extract
         report["holdings_extraction"]=extract(store,evidence,india_only=True)
         # Refresh memberships independently of price downloads, using daily checkpoints.
