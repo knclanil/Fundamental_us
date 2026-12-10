@@ -81,6 +81,12 @@ def build(source, destination):
         for year,part in q.groupby(q.date.dt.year):
             write(f'holdings/us-shared-prices-{year}.parquet',part.sort_values(['ticker','date']),True)
 
+    if not portfolios.empty and not us_prices.empty:
+        from rotation.usa_price_coverage import coverage
+        audit=coverage(memberships(portfolios,'USA'),us_prices)
+        write('holdings/usa-price-coverage.parquet',audit)
+        ratio=float(audit.status.eq('CURRENT').mean()) if len(audit) else 0.0
+        if ratio<0.95:print(f'::warning::USA holdings latest published session coverage {ratio:.1%}; inspect holdings/usa-price-coverage.parquet')
     # Compact latest flow metrics reuse the existing warehouse extraction.
     from rotation.money_flow import summarize
     for market, mem, bars, symbol_col in [('India',india,read_kg('india_holding_prices'),'symbol'),('USA',memberships(portfolios,'USA'),us_prices,'symbol')]:

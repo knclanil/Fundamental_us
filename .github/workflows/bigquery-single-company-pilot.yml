@@ -44,6 +44,11 @@ jobs:
         if: ${{ inputs.mode == 'pilot' }}
       - run: python -m bigquery_pilot.storage_v52
         if: ${{ inputs.mode == 'storage' }}
+      - name: Independent USA price recovery
+        if: ${{ inputs.mode != 'pilot' && inputs.mode != 'storage' && inputs.mode != 'audit' }}
+        run: |
+          pip install "exchange-calendars>=4.5,<5"
+          python -m bigquery_pilot.daily_price_refresh
       - run: python -m bigquery_pilot.full_sweep
         if: ${{ inputs.mode != 'pilot' && inputs.mode != 'storage' && inputs.mode != 'audit' }}
       - run: python -m bigquery_pilot.analytics_v70
