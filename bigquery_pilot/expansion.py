@@ -182,7 +182,8 @@ def main(store=None):
             report['batches'].append(dict(attempted=len(statuses),acquired=acquired,refreshed=sum(r['status']=='ACQUIRED' and r['ticker'] in refresh for r in statuses),refresh_errors=sum(r['status']=='REFRESH_ERROR' for r in statuses),query_bytes_billed=store.bytes))
             report['status']='BACKFILL'
             (evidence/'expansion_v523.json').write_text(json.dumps(report,indent=2))
-        report['status']='BACKFILL_COMPLETE' if report['acquired_after_batch']==len(selected) else 'BACKFILL'
+        report['status']='BACKFILL_COMPLETE' if report['acquired_after_batch']==len(selected) and not report.get('identity_conflict_count') else 'BACKFILL'
+        if report.get('identity_conflict_count'): report['identity_reconciliation_required']=True
         if store.bytes< int(1.5*1024**3):store.views()
         report['storage_bytes_after']=store.storage_guard()
     except QueryBudgetReached as exc:

@@ -59,6 +59,12 @@ def publish_members(store,members,report):
     store.q(f'''MERGE {state} T USING {target} S ON T.ticker=S.ticker
     WHEN MATCHED AND T.cik=S.cik AND T.status IN ('PENDING_RANK','RANK_ERROR','EXCLUDED','RANKED') THEN UPDATE SET status='ETF_READY',attempts=0,error=NULL
     WHEN NOT MATCHED THEN INSERT(ticker,cik,status,attempts) VALUES(S.ticker,S.cik,'ETF_READY',0)''')
-    mismatches=store.q(f'SELECT COUNT(*) FROM {target} M JOIN {state} S USING(ticker) WHERE M.cik!=S.cik')[0][0][0]
-    if mismatches: raise ValueError('ETF ticker CIK conflicts with existing checkpoints')
-    return store.q(f'SELECT S.ticker,S.cik,S.status,S.attempts FROM {state} S JOIN {target} M USING(ticker,cik) ORDER BY S.ticker')[0]
+    # A reused ticker must never inherit another issuer's acquisition checkpoint.
+    conflicts=store.q(f'''SELECT DISTINCT M.ticker, M.cik AS membership_cik, S.cik AS checkpoint_cik
+        FROM {target} M JOIN {state} S USING(ticker)
+        WHERE M.cik IS DISTINCT FROM S.cik ORDER BY M.ticker''')[0]
+    report['identity_conflicts']=[dict(ticker=r.ticker,membership_cik=r.membership_cik,
+                                       checkpoint_cik=r.checkpoint_cik) for r in conflicts]
+    report['identity_conflict_count']=len(report['identity_conflicts'])
+    report['identity_conflict_policy']='QUARANTINE_TICKER_PRESERVE_CHECKPOINT'
+    return store.q(f'SELECT S.ticker,S.cik,S.status,S.attempts FROM {state} S JOIN {target} M USING(ticker,cik) WHERE NOT EXISTS (SELECT 1 FROM {state} X WHERE X.ticker=S.ticker AND X.cik IS DISTINCT FROM M.cik) ORDER BY S.ticker')[0]
