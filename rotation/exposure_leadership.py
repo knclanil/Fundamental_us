@@ -5,10 +5,15 @@ from rotation.attribution import price_returns
 from rotation.money_flow import PERIODS
 
 
+def _select(conditions, choices, default):
+    return np.select([pd.Series(c).fillna(False).to_numpy(dtype=bool) for c in conditions], choices, default=default)
+
+
 def analyze(prices, links, level='Factor', period='1M', coverage_anchor=False):
     members=links.loc[links.level.eq(level), ['ticker','name','group']].drop_duplicates(['ticker','group'])
-    members=members[~members.group.str.contains('unclassified|conflicting|not available|ambiguous',case=False)]
+    members=members[~members.group.str.contains('unclassified|conflicting|not available|ambiguous',case=False,na=False)]
     p=prices[['ticker','date','price']].copy()
+    p.price=pd.to_numeric(p.price,errors='coerce').astype('float64')
     p.date=pd.to_datetime(p.date,errors='coerce'); p=p.dropna(subset=['date'])
     dates=pd.DatetimeIndex(sorted(p.date.unique()))
     if not len(dates) or members.empty: return pd.DataFrame(),pd.DataFrame()
@@ -46,12 +51,12 @@ def analyze(prices, links, level='Factor', period='1M', coverage_anchor=False):
     for label in ('1W','1M','3M','6M'):
         for prefix in ('Prior ','Change '):
             if prefix+label not in now: now[prefix+label]=np.nan
-    r=now['Relative '+period]; now['Status']=np.select([r.gt(1e-9),r.lt(-1e-9),r.notna()],['Leader','Lagger','Neutral'],default='Unavailable')
+    r=now['Relative '+period]; now['Status']=_select([r.gt(1e-9),r.lt(-1e-9),r.notna()],['Leader','Lagger','Neutral'],default='Unavailable')
     old=now['Prior 3M']; change=now['Change 3M']; recent=now['Relative 1M']; long=now['Relative 6M']; valid=old.notna()&recent.notna()&long.notna()&now.Percentile.notna()
-    now['Lifecycle']=np.select([~valid,(old.ge(70)|long.gt(0))&change.le(-20)&recent.lt(0),old.le(40)&change.ge(20)&recent.gt(0),long.lt(0)&change.ge(10),long.gt(0)&recent.gt(0)&now.Percentile.ge(70),long.lt(0)&recent.lt(0)],['Unavailable','Deteriorating leader','Emerging leader','Recovering','Established leader','Persistent lagger'],default='Mixed / watch')
+    now['Lifecycle']=_select([~valid,(old.ge(70)|long.gt(0))&change.le(-20)&recent.lt(0),old.le(40)&change.ge(20)&recent.gt(0),long.lt(0)&change.ge(10),long.gt(0)&recent.gt(0)&now.Percentile.ge(70),long.lt(0)&recent.lt(0)],['Unavailable','Deteriorating leader','Emerging leader','Recovering','Established leader','Persistent lagger'],default='Mixed / watch')
     now['Analysis date']=dates[-1]
     now['Latest published price date']=latest
     last=p.groupby('ticker').date.max()
     now['Latest security price date']=now.ticker.map(last)
-    now['Price availability']=np.select([now['Return '+period].notna() & now.Status.ne('Unavailable'),now['Return '+period].notna(),now['Latest security price date'].isna(),now['Latest security price date'].lt(dates[-1])],['Available','Insufficient covered peers','No matched price history','Stale price history'],default='Missing or invalid window endpoints')
+    now['Price availability']=_select([now['Return '+period].notna() & now.Status.ne('Unavailable'),now['Return '+period].notna(),now['Latest security price date'].isna(),now['Latest security price date'].lt(dates[-1])],['Available','Insufficient covered peers','No matched price history','Stale price history'],default='Missing or invalid window endpoints')
     return now,pd.concat(history,ignore_index=True)
