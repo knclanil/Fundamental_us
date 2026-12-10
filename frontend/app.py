@@ -49,10 +49,13 @@ if scope=='Wiki':
         else:st.info('Coverage audit requires a new publication.')
     except Exception:st.info('Published coverage audit unavailable.')
     st.stop()
-cat=st.radio('Rotation',['country','asset','sector','factor','holdings'] if scope=='Global' else ['asset','sector','factor','holdings','flow','attribution'],format_func=lambda x:'Leadership & Attribution' if x=='attribution' else 'Money Flow' if x=='flow' else 'Holdings Intelligence' if x=='holdings' else x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
+cat=st.radio('Rotation',['country','asset','sector','factor','holdings','correlation'] if scope=='Global' else ['asset','sector','factor','holdings','flow','attribution','correlation'],format_func=lambda x:'Correlation & Relationships' if x=='correlation' else 'Leadership & Attribution' if x=='attribution' else 'Money Flow' if x=='flow' else 'Holdings Intelligence' if x=='holdings' else x.title()+' Rotation',horizontal=True,key=scope+'rotation',label_visibility='collapsed')
 key=scope+':'+cat+':'
 try:
     r=reader(secret('DASHBOARD_REPO','knclanil/MarketAnalytics'),secret('DASHBOARD_TOKEN',''),os.getenv('DASHBOARD_LOCAL',''));ref,m=r.manifest()
+    if cat=='correlation':
+        from frontend.correlation import render
+        render(r,ref,m,scope);st.stop()
     if cat=='attribution':
         from frontend.attribution import render
         render(r,ref,m,scope);st.stop()

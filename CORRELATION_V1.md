@@ -1,6 +1,6 @@
 # Correlation & Relationship Intelligence V1
 
-Install by extracting the patch at repository root and running `python install_correlation.py` once before committing. This preserves existing app changes; the installer refuses unfamiliar navigation. Existing Streamlit dependencies suffice. No new scheduled jobs, BigQuery tables or API calls. The existing pinned dashboard-data manifest supplies all prices. The feature runs automatically on dashboard interaction after deployment.
+Extract this patch into the repository root, replacing the listed files, then commit and push. Navigation is directly integrated in frontend/app.py for Global, USA and India. No installer is required. Existing Streamlit dependencies suffice. No new scheduled jobs, BigQuery tables or API calls. The existing pinned dashboard-data manifest supplies all prices.
 
 ## Workspace guide
 - Correlation matrix: Pearson or Spearman, selected instruments (up to 100), fixed -1 to +1 color scale, numerical table and CSV.

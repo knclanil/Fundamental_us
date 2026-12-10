@@ -37,6 +37,10 @@ def test_navigation(tmp_path,monkeypatch):
         assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])
         assert any('Holdings membership snapshot unavailable' in w.value for w in app.warning)
 
+        app.radio(key=market+'rotation').set_value('correlation').run()
+        assert not app.exception and not app.error, (market, [e.value for e in app.error], [e.value for e in app.exception])
+        assert any('Correlation & Relationship Intelligence' in t.value for t in app.title)
+
         if market != 'Global':
             app.radio(key=market+"rotation").set_value('flow').run()
             assert not app.exception and not app.error
