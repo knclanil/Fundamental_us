@@ -4,7 +4,7 @@ import numpy as np
 import streamlit as st
 import plotly.graph_objects as go
 from rotation.correlation import WINDOWS,FREQUENCIES,prices_wide,returns,window,matrix,compare,rolling,stability
-from rotation.dashboard_model import universe
+from rotation.correlation_sources import load_benchmarks
 from rotation.flow_dashboard import mapping
 from frontend.wiki import help_topic
 
@@ -12,9 +12,8 @@ def render(reader,ref,manifest,scope):
     st.title('Correlation & Relationships')
     st.markdown('**Discover what moves together, what moves apart, and how closely returns match.**')
     st.caption(f'{scope} · Published price proxies · Snapshot {manifest.get("published_at","unknown")} · No new warehouse queries')
-    st.subheader('1. Choose your research universe')
-    cats=['asset','sector','factor']+(['country'] if scope=='Global' else [])+['holdings']
-    kinds=st.multiselect('Instrument types',cats,default=['asset','sector','factor'],format_func=str.title,key=scope+'corr-types')
+    cats=['sector','factor','asset']+(['country'] if scope=='Global' else [])+['holdings']
+    kinds=st.multiselect('Compare',cats,default=['sector'],format_func=str.title,key=scope+'corr-simple-types')
     frames=[]; labels={}
     for kind in kinds:
         if kind=='holdings':
@@ -23,29 +22,37 @@ def render(reader,ref,manifest,scope):
             mem=reader.read(ref,manifest,mp)
             if scope!='Global':
                 links=mapping(mem,scope)
-                for level in ['Sector','Factor','Industry']:
+                for level in ['Sector','Factor']:
                     groups=sorted(links.loc[links.level.eq(level),'group'].dropna().unique())
-                    selected=st.multiselect('Holding '+level+' filter',groups,key=scope+'corr-'+level)
+                    selected=st.multiselect(level,groups,key=scope+'corr-simple-'+level)
                     if selected:mem=mem[mem.symbol.isin(links.loc[links.level.eq(level)&links.group.isin(selected),'ticker'])]
             names=mem[['symbol','name']].dropna(subset=['symbol']).drop_duplicates('symbol').set_index('symbol').name
             registry={str(t):str(n) for t,n in names.items()}
+            parts=[reader.read(ref,manifest,path,columns=['ticker','date','price']) for path in sorted(manifest['files']) if path.startswith(prefix)]
+            d=pd.concat(parts,ignore_index=True) if parts else pd.DataFrame(columns=['ticker','date','price'])
+            d=d[d.ticker.isin(registry)].copy()
         else:
-            prefix=f'{scope}/{kind}/daily-';registry=universe(scope,kind)
-        paths=sorted(p for p in manifest['files'] if p.startswith(prefix))
+            d,registry=load_benchmarks(reader,ref,manifest,scope,kind)
         labels.update({kind+':'+t:f'{n} ({t}) · {kind.title()}' for t,n in registry.items()})
-        if not paths:st.warning(f'{kind.title()} price history unavailable');continue
-        for path in paths:
-            d=reader.read(ref,manifest,path,columns=['ticker','date','price']);d=d[d.ticker.isin(registry)].copy();d['ticker']=kind+':'+d.ticker.astype(str);frames.append(d)
+        if d.empty:st.warning(f'{kind.title()} price history unavailable');continue
+        d=d.copy();d['ticker']=kind+':'+d.ticker.astype(str);frames.append(d)
     if not frames:st.info('Select instrument types with published history.');return
     p=prices_wide(pd.concat(frames,ignore_index=True)).reindex(columns=list(labels))
+    missing=p.columns[p.notna().sum().eq(0)]
+    if len(missing):st.caption(f'{len(missing):,} instruments have no published price history; retained as unavailable.')
     if p.empty:st.info('No valid price history.');return
-    st.subheader('2. Choose the time period')
     a,b,c=st.columns(3);period=a.selectbox('Analysis window',list(WINDOWS),index=2,format_func=lambda x: PERIOD_NAMES[x]);frequency=b.selectbox('Return frequency',list(FREQUENCIES));asof=c.date_input('As of',value=p.index.max().date(),max_value=p.index.max().date(),min_value=p.index.min().date())
-    r=returns(p,frequency,pd.Timestamp(asof));z,n=window(r,period,frequency)
+    r=returns(p,frequency,pd.Timestamp(asof))
+    # Use a common well-covered endpoint, never forward-fill stale observations.
+    recent=r.notna().sum(axis=1).tail(10)
+    if len(recent) and recent.max()>0:
+        end=recent[recent>=.95*recent.max()].index[-1]
+        if end<r.index[-1]:st.warning(f'Latest comparison moved to {end.date()} for common coverage; newer observations are incomplete.')
+        r=r.loc[:end]
+    z,n=window(r,period,frequency)
     if z.empty:st.info('No returns in selected window.');return
     st.caption(f'Effective endpoint {z.index[-1].date()} · {n} expected returns · Minimum 20 and 90% coverage · Mixed published price bases/currencies; no FX conversion. International close times may differ.')
-    st.subheader('3. Choose your research question')
-    view=st.radio('Workspace',['Correlation matrix','Find similar instruments','Multi-period comparison','Rolling relationship'],horizontal=True)
+    view=st.radio('Workspace',['Correlation matrix','Find similar instruments','Multi-period comparison','Rolling relationship'],horizontal=True,index=1 if 'holdings' in kinds else 0,key=scope+'corr-view-'+str('holdings' in kinds))
     descriptions={
         'Correlation matrix':('Which instruments move together?','Compare every selected pair. Read the color and signed number together.'),
         'Find similar instruments':('Which instruments behave most like my reference?','Look for positive correlation, beta near 1 and small return differences.'),
@@ -61,7 +68,7 @@ def render(reader,ref,manifest,scope):
     if n<20 and view!='Multi-period comparison':
         st.warning(f'This window has only {n} expected observations. Choose a longer window or more frequent returns (minimum 20).');return
     if view=='Correlation matrix':
-        chosen=st.multiselect('Matrix instruments (maximum 100)',opts,default=opts[:min(12,len(opts))],format_func=labels.get,max_selections=100)
+        chosen=st.multiselect('Matrix instruments (maximum 100)',opts,default=opts[:min(100,len(opts))] if 'holdings' not in kinds else opts[:min(12,len(opts))],format_func=labels.get,max_selections=100)
         if len(chosen)<2:st.info('Choose at least two instruments.');return
         m=matrix(z[chosen],n,method)
         pairs=m.where(np.triu(np.ones(m.shape,dtype=bool),1)).stack()
@@ -71,7 +78,8 @@ def render(reader,ref,manifest,scope):
             short=[t.split(':',1)[1]+' · '+t.split(':',1)[0] for t in chosen]
             heatmap(m,short,short,[labels[t] for t in chosen],[labels[t] for t in chosen])
         else:st.info('For readability, the heatmap is shown for up to 25 instruments. The full numeric matrix is below.')
-        st.dataframe(styled(full,list(full.columns)),height=420,use_container_width=True)
+        if len(chosen)>25 or st.toggle('Show numerical matrix',value=False):
+            st.dataframe(styled(full,list(full.columns)),height=420,use_container_width=True)
         st.download_button('Download matrix (CSV)',full.to_csv(),'correlation-matrix.csv');return
     anchor=st.selectbox('Reference instrument',opts,format_func=labels.get)
     targets=[t for t in opts if t!=anchor]
@@ -89,7 +97,7 @@ def render(reader,ref,manifest,scope):
         if len(valid)<20:st.info('At least 20 rolling observations are required for stability statistics.')
         st.download_button('Download rolling history (CSV)',series.to_csv(),'rolling-correlation.csv');return
     if view=='Multi-period comparison':
-        chosen=st.multiselect('Comparison instruments',targets,default=targets[:min(10,len(targets))],format_func=labels.get)
+        chosen=st.multiselect('Comparison instruments',targets,default=targets if len(targets)<=100 else targets[:10],format_func=labels.get)
         if not chosen:return
         table=pd.DataFrame({w:compare(*_args(r[[anchor]+chosen],anchor,w,frequency),frequency)[method.title()] for w in WINDOWS}).rename(index=labels,columns=PERIOD_NAMES)
         st.caption('Blank cells indicate insufficient data, a stale endpoint or undefined correlation. The analysis-window selector does not restrict this all-period view.')
@@ -136,7 +144,8 @@ def styled(df,corr):
     if 'Return distance (%)' in df:fmt['Return distance (%)']='{:.2f}%'
     for k in ['Beta','R squared']: 
         if k in df:fmt[k]='{:.2f}'
-    return df.style.format(fmt,na_rep='—').map(cell,subset=corr)
+    style=df.style.format(fmt,na_rep='—')
+    return style.map(cell,subset=corr) if hasattr(style,'map') else style.applymap(cell,subset=corr)
 
 def legend():
     st.markdown('**Reading the colors:** 🟢 Positive = moves together · 🔴 Inverse = moves apart · Gray = near zero · — = unavailable')
