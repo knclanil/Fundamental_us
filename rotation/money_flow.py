@@ -42,15 +42,36 @@ def screen(frame,anchor='1M'):
     f['Net flow']=f['Flow_'+anchor]
     return f.sort_values(['CMF_'+anchor,'Net flow','ticker'],ascending=[False,False,True],na_position='last')
 
-def summarize(prices, symbols):
-    p=prices[prices.ticker.isin(symbols)].copy(); p['date']=pd.to_datetime(p.date,errors='coerce'); end=p.date.max()
+def summarize(prices, symbols, mode='common'):
+    """Common date uses 95% of peak observed coverage in last ten sessions.
+    Individual dates are descriptive only, never for group aggregation.
+    """
+    p=prices[prices.ticker.isin(symbols)].copy()
+    p['date']=pd.to_datetime(p.date,errors='coerce').dt.normalize()
+    p=p[['ticker','date','high','low','close','volume']].dropna(subset=['date']).drop_duplicates().reset_index(drop=True)
+    conflicts=p.duplicated(['ticker','date'],keep=False)
+    for c in ('high','low','close','volume'): p[c]=pd.to_numeric(p[c],errors='coerce')
+    valid=np.isfinite(p[['high','low','close','volume']]).all(axis=1)&(p.low>0)&(p.high>=p.close)&(p.close>=p.low)&(p.volume>=0)&~conflicts
+    # Keep invalid/conflicting sessions as invalid observations, not silently shorter windows.
+    p.loc[~valid,['high','low','close','volume']]=np.nan
+    p=p.drop_duplicates(['ticker','date'])
+    counts=p.loc[valid.reindex(p.index,fill_value=False)].groupby('date').ticker.nunique().sort_index().tail(10)
+    latest=p.date.max(); end=latest
+    if mode=='common' and not counts.empty:
+        end=counts[counts>=.95*counts.max()].index.max()
     rows=[]
+    grouped=dict(tuple(p.groupby('ticker')))
     for ticker in sorted(set(symbols)):
-        z=p[p.ticker.eq(ticker)]
-        try: row=metrics(z,end) if pd.notna(end) else metrics(z,pd.Timestamp.today())
-        except ValueError: row=metrics(z.iloc[:0],end)
-        if pd.notna(end) and (pd.isna(row['last_date']) or row['last_date']<end):
+        z=grouped.get(ticker,p.iloc[:0]); last=z.date.max()
+        anchor=last if mode=='individual' else end
+        row=metrics(z,anchor if pd.notna(anchor) else pd.Timestamp.today())
+        reason='Current' if last==latest else 'Stale'
+        if pd.isna(last): reason='Missing history'
+        elif row['last_date']!=anchor: reason='Missing comparison session'
+        elif pd.isna(row['CMF_1D']): reason='Invalid OHLCV or zero volume'
+        elif pd.isna(row['CMF_1Y']): reason='Partial history / invalid window'
+        if pd.isna(anchor) or row['last_date']!=anchor:
             for k in list(row):
-                if k.startswith(('CMF_','Flow_','Previous_')) or k=='RVOL':row[k]=np.nan
-        rows.append(dict(ticker=ticker,as_of=end,**row))
+                if k.startswith(('CMF_','Flow_','Previous_')) or k=='RVOL': row[k]=np.nan
+        rows.append(dict(ticker=ticker,as_of=anchor,latest_observed=latest,latest_security_date=last,data_status=reason,**row))
     return pd.DataFrame(rows)

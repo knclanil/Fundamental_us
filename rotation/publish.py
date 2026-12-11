@@ -98,6 +98,7 @@ def build(source, destination):
                 prefix=f'flow/{market.lower()}'
                 links=mapping(mem,market); stats=daily(bars,symbols)
                 write(prefix+'-latest.parquet',enrich(summarize(bars,symbols),stats),True)
+                write(prefix+'-individual.parquet',summarize(bars,symbols,mode='individual'),True)
                 write(prefix+'-mapping.parquet',links,True)
                 write(prefix+'-history.parquet',history(stats,links),True)
                 for year,part in stats.groupby(stats.date.dt.year):

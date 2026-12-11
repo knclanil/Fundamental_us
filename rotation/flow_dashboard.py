@@ -32,7 +32,9 @@ def mapping(mem, market):
 def daily(bars,symbols):
     f=bars.loc[bars.ticker.isin(symbols),['ticker','date','high','low','close','volume']].copy()
     f['date']=pd.to_datetime(f.date,errors='coerce'); f=f.dropna(subset=['date']).drop_duplicates()
-    f=f[~f.duplicated(['ticker','date'],keep=False)]
+    conflict=f.duplicated(['ticker','date'],keep=False)
+    f.loc[conflict,['high','low','close','volume']]=np.nan
+    f=f.drop_duplicates(['ticker','date'])
     for k in ['high','low','close','volume']: f[k]=pd.to_numeric(f[k],errors='coerce')
     h,l,c,v=(f[k] for k in ['high','low','close','volume'])
     valid=np.isfinite(f[['high','low','close','volume']]).all(axis=1)&(l>0)&(h>=c)&(c>=l)&(v>=0)
@@ -59,9 +61,9 @@ def aggregate(latest, members, anchor):
 
 
 def enrich(latest, stats):
-    rows=[]; end=stats.date.max()
+    rows=[]; anchors=latest.set_index('ticker').as_of
     for ticker,g in stats.groupby('ticker',sort=False):
-        g=g.sort_values('date'); row={'ticker':ticker}
+        end=pd.Timestamp(anchors.get(ticker)); g=g[g.date.le(end)].sort_values('date'); row={'ticker':ticker}
         for p,n in PERIODS.items():
             z=g[g.date.dt.year.eq(end.year)] if n is None else g.tail(n)
             row['Turnover_'+p]=z.turnover.sum(min_count=1)

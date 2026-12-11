@@ -29,7 +29,9 @@ def render(reader, ref, manifest, scope):
     if hide: f=f[f.RVOL.ge(1)]
     required = {'Turnover20','Turnover50'} | {k+'_'+p for p in PERIODS for k in ['Turnover','Positive','Negative']}
     advanced = not links.empty and {'ticker','level','group','name'}.issubset(links.columns) and required.issubset(data.columns)
-    st.caption(f'As of {data.as_of.max()} · {currency} · Estimated trading pressure, not actual fund transfers.')
+    st.caption(f'Comparison session: {data.as_of.max()} · Latest observed session: {data.get("latest_observed",data.as_of).max()} · {currency} · Estimated trading pressure, not actual fund transfers.')
+    if 'data_status' not in data: st.warning('Legacy flow snapshot: automated republication required for synchronized coverage repair.')
+    elif data.as_of.max()<data.latest_observed.max(): st.warning('Using a common historical session for fair comparisons. Newer prices are incomplete; these are not current-session signals.')
     level, groups, m = 'Sector', [], pd.DataFrame()
     if advanced:
         a,b=st.columns([1,2]); level=a.radio('Explore by',['Sector','Industry','Sectoral Index','Factor'],horizontal=True,key=key+'level')
@@ -49,6 +51,7 @@ def render(reader, ref, manifest, scope):
     pos=valid['Positive_'+anchor].sum(min_count=1) if advanced else valid['Net flow'].clip(lower=0).sum(min_count=1)
     neg=valid['Negative_'+anchor].sum(min_count=1) if advanced else valid['Net flow'].clip(upper=0).sum(min_count=1)
     for col,label,value in zip(cols,['Positive pressure' if advanced else 'Positive company nets','Negative pressure' if advanced else 'Negative company nets','Net pressure','Accumulation breadth','Coverage'],[fmt(pos),fmt(neg),fmt(valid['Net flow'].sum(min_count=1)),f'{cmf.gt(.05).mean():.1%}' if len(cmf) else 'Unavailable',f'{len(valid):,}/{len(f):,}']): col.metric(label,value)
+    if valid.empty: st.warning('No eligible money flow for this selection and period. See Data health for coverage; missing values are not zero.')
     if not advanced: st.caption('Positive/negative cards sum company period nets, not daily gross pressure. Group mapping or enhanced turnover fields are missing; company analysis is still available.')
     names=links[['ticker','name']].drop_duplicates('ticker') if {'ticker','name'}.issubset(links.columns) else pd.DataFrame(columns=['ticker','name'])
     f=f.merge(names,on='ticker',how='left'); f['Company']=f.name.fillna(f.ticker)+' · '+f.ticker
@@ -100,8 +103,14 @@ def render(reader, ref, manifest, scope):
         st.caption('Signals can overlap. Extended flow is a warning, not an exclusion. Thresholds are not independently backtested.')
     with companies:
         status=st.multiselect('Signal filter',sorted(f.Status.unique()),key=key+'status'); view=f[f.Status.isin(status)] if status else f
-        table=view[['Company','RVOL','Net flow']+['CMF_'+p for p in PERIODS]+['Status','Volume flag','last_date','sessions']].copy(); table['Net flow']/=scale; table=table.rename(columns={'Net flow':f'Net flow ({currency})'})
+        table=view[['Company','RVOL','Net flow']+['CMF_'+p for p in PERIODS]+['Status','Volume flag','last_date','sessions']+[k for k in ['data_status','latest_security_date','as_of'] if k in view]].copy(); table['Net flow']/=scale; table=table.rename(columns={'Net flow':f'Net flow ({currency})'})
         st.dataframe(table,hide_index=True,use_container_width=True,column_config={'RVOL':st.column_config.NumberColumn(format='%.2f'),**{'CMF_'+p:st.column_config.NumberColumn(p,format='%.3f') for p in PERIODS}})
+        with st.expander('Latest available per company (different dates; not comparable rankings)'):
+            individual=load('-individual')
+            if not individual.empty:
+                individual=individual[individual.ticker.isin(view.ticker)].merge(names,on='ticker',how='left')
+                st.dataframe(individual[['ticker','name','as_of','data_status','RVOL']+['CMF_'+p for p in PERIODS]],hide_index=True,use_container_width=True)
+            else: st.info('Available after the next successful publication.')
         st.download_button('Download full metrics',view.to_csv(index=False),f'{scope}-money-flow.csv','text/csv')
         ticker=st.selectbox('Company historical inspector',['Select company']+sorted(view.ticker.unique()),key=key+'company')
         if ticker!='Select company':
@@ -113,7 +122,10 @@ def render(reader, ref, manifest, scope):
                 for p,n in [('1W',5),('1M',21),('3M',63)]: h[p]=h.signed_volume.rolling(n).sum()/h.volume.rolling(n).sum().replace(0,float('nan'))
                 st.plotly_chart(px.line(h,x='date',y=['1W','1M','3M'],title='Historical normalized CMF'),use_container_width=True)
     with health:
+        st.dataframe(pd.DataFrame({'Period':list(PERIODS),'Available':[int(f['CMF_'+p].notna().sum()) for p in PERIODS],'Missing':[int(f['CMF_'+p].isna().sum()) for p in PERIODS]}),hide_index=True)
+        if 'data_status' in f: st.dataframe(f[['Company','data_status','as_of','latest_security_date','sessions']],hide_index=True)
         st.write('Publication generation:',manifest.get('generation','Unknown'))
         st.write('Missing enhanced columns:',', '.join(sorted(required-set(data.columns))) or 'None')
         st.write('Mapping rows:',len(links)); st.write('Published flow files:',sorted(k for k in manifest['files'] if k.startswith(prefix)))
+        st.caption('What / How / Why: Common comparison uses the newest of ten observed sessions with at least 95% of peak observed coverage. This preserves fair historical comparisons during staggered updates; individual dates are separate. Missing exchange sessions still require recovery.')
         st.caption('Historical membership is current, not point-in-time. Missing data is not zero. CMF uses signed share volume; group normalization uses monetary turnover. RVOL is 20/50-session average volume.')

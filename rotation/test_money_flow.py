@@ -23,3 +23,17 @@ def test_crossing():
     b=bars();f=summarize(b,['X']);f['Previous_1W']=0;f['Previous_1M']=0;f['CMF_6M']=-.1
     assert screen(f).iloc[0]['Early Rotation']
     f['CMF_1M']=-.1;assert screen(f).iloc[0]['Buffered Exit']
+
+def test_staggered_updates():
+    b=bars(); y=b.iloc[:-2].assign(ticker='Y'); z=pd.concat([b,y],ignore_index=True)
+    f=summarize(z,['X','Y','MISSING']).set_index('ticker')
+    assert f.loc['X','as_of']==y.date.max()
+    assert f.loc['Y','CMF_1Y']==.5
+    assert f.loc['MISSING','data_status']=='Missing history'
+    individual=summarize(z,['X','Y'],mode='individual').set_index('ticker')
+    assert individual.loc['X','as_of']==b.date.max()
+
+def test_conflicting_session_not_silently_dropped():
+    b=bars(); extra=b.iloc[[-1]].assign(close=10)
+    f=summarize(pd.concat([b,extra]),['X'],mode='individual')
+    assert np.isnan(f.iloc[0]['CMF_1M'])
