@@ -14,7 +14,7 @@ def render(reader,ref,manifest,scope):
     st.caption(f'{scope} · Published price proxies · Snapshot {manifest.get("published_at","unknown")} · No new warehouse queries')
     cats=['sector','factor','asset']+(['country'] if scope=='Global' else [])+['holdings']
     kinds=st.multiselect('Compare',cats,default=['sector'],format_func=str.title,key=scope+'corr-simple-types')
-    frames=[]; labels={}
+    frames=[]; labels={}; sectors={}
     for kind in kinds:
         if kind=='holdings':
             mp=f'holdings/{scope.lower()}-membership.parquet'; prefix='holdings/india-prices-' if scope=='India' else 'holdings/us-shared-prices-'
@@ -22,6 +22,7 @@ def render(reader,ref,manifest,scope):
             mem=reader.read(ref,manifest,mp)
             if scope!='Global':
                 links=mapping(mem,scope)
+                sectors.update({"holdings:"+str(t):g for t,g in links.loc[links.level.eq("Sector"),["ticker","group"]].itertuples(index=False,name=None)})
                 for level in ['Sector','Factor']:
                     groups=sorted(links.loc[links.level.eq(level),'group'].dropna().unique())
                     selected=st.multiselect(level,groups,key=scope+'corr-simple-'+level)
@@ -52,6 +53,13 @@ def render(reader,ref,manifest,scope):
     z,n=window(r,period,frequency)
     if z.empty:st.info('No returns in selected window.');return
     st.caption(f'Effective endpoint {z.index[-1].date()} · {n} expected returns · Minimum 20 and 90% coverage · Mixed published price bases/currencies; no FX conversion. International close times may differ.')
+    if 'holdings' in kinds and st.toggle('Minimum spanning tree — all selected holdings',value=True):
+        from frontend.correlation_tree import render_tree
+        method=st.radio('Correlation method',['Pearson','Spearman'],horizontal=True).lower()
+        if n<20:st.warning('Choose a window with at least 20 expected returns.');return
+        holdings=[t for t in labels if t.startswith('holdings:')]
+        if len(holdings)<2:st.info('Select at least two holdings.');return
+        render_tree(z[holdings],n,method,labels,sectors);return
     view=st.radio('Workspace',['Correlation matrix','Find similar instruments','Multi-period comparison','Rolling relationship'],horizontal=True,index=1 if 'holdings' in kinds else 0,key=scope+'corr-view-'+str('holdings' in kinds))
     descriptions={
         'Correlation matrix':('Which instruments move together?','Compare every selected pair. Read the color and signed number together.'),
